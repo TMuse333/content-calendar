@@ -22,6 +22,13 @@ export async function syncAccountPosts(
   const account = await getAccountById(accountId);
   if (!account) throw new SyncError(`Account "${accountId}" not found`, 404);
 
+  // MIGRATION FLAG (Strategy→Publish split, Step 2): when METRICS_SOURCE_URL is
+  // set, metrics come from the publish service's read API instead of Strategy
+  // calling the Instagram Graph API itself. Unset = legacy path, unchanged.
+  if (process.env.METRICS_SOURCE_URL) {
+    return syncFromPublish(accountId, opts);
+  }
+
   const instagram = account.platforms?.instagram;
   if (!instagram?.connected || !instagram.userId || !instagram.accessToken) {
     throw new SyncError("Instagram not connected for this account", 400);
@@ -65,6 +72,71 @@ export async function syncAccountPosts(
     syncedAt: new Date(),
     updatedAt: new Date(),
   }));
+
+  return upsertPosts(posts);
+}
+
+interface PublishSnapshot {
+  platformPostId: string;
+  permalink: string;
+  mediaType: "carousel" | "reel" | "image" | "story";
+  caption?: string;
+  postedAt: string;
+  metrics: {
+    reach: number;
+    views?: number;
+    likes: number;
+    comments: number;
+    saves?: number;
+    shares?: number;
+  };
+}
+
+/** Step-2 path: publish owns the platform fetch; Strategy consumes raw snapshots. */
+async function syncFromPublish(
+  accountId: string,
+  opts: { limit?: number; postIds?: string[] }
+): Promise<{ synced: number; new: number }> {
+  const base = process.env.METRICS_SOURCE_URL!.replace(/\/$/, "");
+  const res = await fetch(`${base}/api/accounts/${accountId}/metrics`, {
+    headers: { authorization: `Bearer ${process.env.PUBLISH_API_KEY ?? ""}` },
+  });
+  if (!res.ok) throw new SyncError(`publish metrics source responded ${res.status}`, 502);
+
+  let snaps = ((await res.json()) as { posts: PublishSnapshot[] }).posts;
+  if (opts.postIds && opts.postIds.length > 0) {
+    const selected = new Set(opts.postIds);
+    snaps = snaps.filter((s) => selected.has(s.platformPostId));
+  }
+  if (opts.limit) snaps = snaps.slice(0, opts.limit);
+
+  // Map to the Post read model. Keys publish doesn't carry (thumbnailUrl,
+  // mediaUrl) are omitted entirely so upsertPosts' $set never clobbers them.
+  const now = new Date();
+  const posts = snaps.map((s) => ({
+    accountId,
+    instagramId: s.platformPostId,
+    mediaType: (s.mediaType === "reel"
+      ? "VIDEO"
+      : s.mediaType === "carousel"
+        ? "CAROUSEL_ALBUM"
+        : "IMAGE") as Post["mediaType"],
+    permalink: s.permalink,
+    ...(s.caption ? { caption: s.caption } : {}),
+    postedAt: new Date(s.postedAt),
+    metrics: {
+      likes: s.metrics.likes,
+      comments: s.metrics.comments,
+      reach: s.metrics.reach,
+      impressions: s.metrics.views, // legacy field; views-backed since IG retired impressions
+      engagement: s.metrics.likes + s.metrics.comments + (s.metrics.shares ?? 0),
+      videoViews: s.metrics.views,
+      saves: s.metrics.saves ?? 0, // match legacy path (writes 0, not null/absent)
+      shares: s.metrics.shares ?? 0,
+    },
+    syncedAt: now,
+    updatedAt: now,
+  })) as Omit<Post, "_id">[];
 
   return upsertPosts(posts);
 }
