@@ -23,6 +23,7 @@ import { getPostById, updatePostStatus } from "@/lib/notion";
 import { getNotionClient } from "@/lib/notion/client";
 import { graphHost } from "@/lib/platforms/ig-graph";
 import type { NotionConfig } from "@/lib/notion/types";
+import { getPublishOwnership, ownershipBlocker, LEDGER_UNREACHABLE } from "@/lib/publish/writeback";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -75,6 +76,16 @@ export async function POST(req: NextRequest, { params }: Params) {
     if (!post) return NextResponse.json({ error: "Post not found in Notion" }, { status: 404 });
     if (post.igPostLink) {
       return NextResponse.json({ error: `Already posted: ${post.igPostLink}` }, { status: 409 });
+    }
+    // Double-post guard (fail closed): the publish app may own this post.
+    try {
+      const owner = (await getPublishOwnership()).ownerOf(post.id);
+      if (owner) return NextResponse.json({ error: ownershipBlocker(owner) }, { status: 409 });
+    } catch (err) {
+      return NextResponse.json(
+        { error: `${LEDGER_UNREACHABLE} (${err instanceof Error ? err.message : "error"})` },
+        { status: 503 }
+      );
     }
     if (post.status !== "Approved") {
       return NextResponse.json({ error: `Post is "${post.status}" — approve it first` }, { status: 400 });

@@ -20,6 +20,7 @@ import { getAccountById } from "@/lib/mongodb/accounts";
 import { getPosts, getPostById, updatePostStatus } from "@/lib/notion";
 import { getNotionClient } from "@/lib/notion/client";
 import { publishSlidesToInstagram, type IgTarget } from "@/lib/publish/instagram";
+import { getPublishOwnership, ownershipBlocker, LEDGER_UNREACHABLE } from "@/lib/publish/writeback";
 import type { NotionConfig } from "@/lib/notion/types";
 import { syncAccountPosts } from "@/lib/sync/instagram-posts";
 
@@ -53,6 +54,24 @@ export function publishBlockers(post: AnyPost): string[] {
   if (n > 10) problems.push(`${n} slides — Instagram carousels max out at 10`);
   if (!post.caption?.trim()) problems.push("No caption");
   return problems;
+}
+
+/**
+ * Double-post guard for the MCP surface: extra blockers per post from the
+ * publish app's ledger. Fails closed — if the ledger can't be read, every
+ * post gets a blocker, so publish_post refuses.
+ */
+async function ledgerBlockers(): Promise<(postId: string) => string[]> {
+  try {
+    const ownership = await getPublishOwnership();
+    return (postId) => {
+      const owner = ownership.ownerOf(postId);
+      return owner ? [ownershipBlocker(owner)] : [];
+    };
+  } catch (err) {
+    const msg = `${LEDGER_UNREACHABLE} (${err instanceof Error ? err.message : "error"})`;
+    return () => [msg];
+  }
 }
 
 async function loadTarget(accountId: string): Promise<{ notion: NotionConfig; ig: IgTarget }> {
@@ -95,6 +114,7 @@ export function registerPublishTools(server: McpServer) {
       try {
         const { notion, ig } = await loadTarget(accountId);
         const posts = (await getPosts(notion)) as AnyPost[];
+        const ledger = await ledgerBlockers();
         return json({
           instagram: ig.username,
           posts: posts
@@ -105,7 +125,7 @@ export function registerPublishTools(server: McpServer) {
               status: p.status,
               postDate: p.postDate,
               slides: slidesOf(p).length,
-              blockers: publishBlockers(p),
+              blockers: [...publishBlockers(p), ...ledger(p.id)],
             })),
         });
       } catch (err) {
@@ -127,7 +147,7 @@ export function registerPublishTools(server: McpServer) {
         const { notion, ig } = await loadTarget(accountId);
         const post = await getPostById(notion, postId);
         if (!post) return fail("Post not found in Notion");
-        const blockers = publishBlockers(post);
+        const blockers = [...publishBlockers(post), ...(await ledgerBlockers())(post.id)];
         return json({
           title: post.title,
           status: post.status,
@@ -164,7 +184,7 @@ export function registerPublishTools(server: McpServer) {
         // Fresh read right before posting: current status + fresh signed slide URLs.
         post = await getPostById(target.notion, postId);
         if (!post) return fail("Post not found in Notion");
-        const blockers = publishBlockers(post);
+        const blockers = [...publishBlockers(post), ...(await ledgerBlockers())(post.id)];
         if (blockers.length) return fail(`Not published: ${blockers.join("; ")}`);
       } catch (err) {
         return fail(err instanceof Error ? err.message : "Publish check failed");

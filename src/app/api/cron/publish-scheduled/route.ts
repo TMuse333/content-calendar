@@ -21,6 +21,12 @@ import { getNotionClient } from "@/lib/notion/client";
 import { publishSlidesToInstagram, type IgTarget } from "@/lib/publish/instagram";
 import { alertFailure } from "@/lib/notion/alerts";
 import type { NotionConfig } from "@/lib/notion/types";
+import {
+  getPublishOwnership,
+  ownershipBlocker,
+  LEDGER_UNREACHABLE,
+  type PublishOwnership,
+} from "@/lib/publish/writeback";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -55,6 +61,17 @@ export async function GET(req: NextRequest) {
   }> = [];
 
   try {
+    // Double-post guard: skip anything the publish app owns. Fail closed —
+    // if its ledger can't be read, publish nothing this run (and alert).
+    let ownership: PublishOwnership;
+    try {
+      ownership = await getPublishOwnership();
+    } catch (e) {
+      const error = `${LEDGER_UNREACHABLE} (${e instanceof Error ? e.message : "error"})`;
+      if (!dryRun) await alertFailure("Publish cron", [error]);
+      return NextResponse.json({ checked: todayUtc, published: 0, failed: 1, results: [{ accountId: "-", postId: "-", title: "(publish ledger)", error }] });
+    }
+
     const accounts = await getAccounts();
 
     for (const account of accounts) {
@@ -92,6 +109,12 @@ export async function GET(req: NextRequest) {
       };
 
       for (const post of due) {
+        const owner = ownership.ownerOf(post.id);
+        if (owner) {
+          // Not an error — publish handles it. Reported, never alerted.
+          results.push({ accountId: account.id, postId: post.id, title: `${post.title} (skipped: ${ownershipBlocker(owner)})` });
+          continue;
+        }
         const slides = post.previewUrls?.length
           ? post.previewUrls
           : post.previewUrl

@@ -60,7 +60,7 @@ function publishBase(): string {
   return base.replace(/\/$/, "");
 }
 
-async function fetchPublishedJobs(): Promise<PublishJob[]> {
+async function fetchAllJobs(): Promise<PublishJob[]> {
   const res = await fetch(`${publishBase()}/api/jobs`, {
     headers: { authorization: `Bearer ${process.env.PUBLISH_API_KEY ?? ""}` },
     cache: "no-store",
@@ -69,9 +69,40 @@ async function fetchPublishedJobs(): Promise<PublishJob[]> {
     throw new Error(`publish /api/jobs: HTTP ${res.status} non-JSON response`);
   }
   if (!res.ok) throw new Error(`publish /api/jobs: HTTP ${res.status}`);
-  const body = (await res.json()) as { jobs: PublishJob[] };
-  return body.jobs.filter((j) => j.status === "published");
+  return ((await res.json()) as { jobs: PublishJob[] }).jobs;
 }
+
+async function fetchPublishedJobs(): Promise<PublishJob[]> {
+  return (await fetchAllJobs()).filter((j) => j.status === "published");
+}
+
+const normId = (id: string) => id.replace(/-/g, "").toLowerCase();
+
+export interface PublishOwnership {
+  /** The publish job for this Notion post, if the publish app owns it. */
+  ownerOf(notionPostId: string): { jobId: string; status: string } | null;
+}
+
+/**
+ * Double-post guard. Any Notion post with a live job in the publish app's
+ * ledger (scheduled, publishing, published or failed — anything but
+ * canceled) belongs to the publish app; this app's posting paths must skip
+ * it. THROWS when the ledger can't be read: callers fail closed (don't post),
+ * because a skipped post is recoverable and a double post isn't.
+ */
+export async function getPublishOwnership(): Promise<PublishOwnership> {
+  const owned = new Map<string, { jobId: string; status: string }>();
+  for (const j of await fetchAllJobs()) {
+    if (j.notionPostId && j.status !== "canceled") owned.set(normId(j.notionPostId), { jobId: j.jobId, status: j.status });
+  }
+  return { ownerOf: (id) => owned.get(normId(id)) ?? null };
+}
+
+export const ownershipBlocker = (o: { jobId: string; status: string }) =>
+  `Owned by the publish app (job ${o.jobId}, ${o.status}) — it posts this one, not Strategy`;
+
+export const LEDGER_UNREACHABLE =
+  "Can't read the publish app's job list, so can't rule out a double post — not publishing";
 
 const sameLink = (a: string, b: string) => a.replace(/\/+$/, "") === b.replace(/\/+$/, "");
 
