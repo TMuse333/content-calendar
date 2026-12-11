@@ -1,6 +1,8 @@
 /**
  * Nightly orchestrator — one Hobby-plan cron slot doing everything due daily:
  *
+ *   0. write-back        → /api/cron/sync-published (publish app's posted
+ *                          reels → Notion Status=Posted + IG link)
  *   1. publish backstop  → /api/cron/publish-scheduled (same-day catch-up)
  *   2. IG token refresh  → /api/auth/instagram/refresh (all expiring ≤7 days;
  *                          tokens die ~60 days — this kills the silent cliff)
@@ -61,6 +63,18 @@ export async function GET(req: NextRequest) {
       results.push({ step: name, ok: false, error: err instanceof Error ? err.message : String(err) });
     }
   };
+
+  // 0. Publish → Notion write-back. Runs BEFORE the backstop so a reel the
+  //    publish app already posted gets its IG link in Notion first — the
+  //    backstop skips any post that has one, so it can't re-post it.
+  await step("sync-published", async () => {
+    const res = await fetch(`${origin}/api/cron/sync-published`, {
+      headers: { authorization: `Bearer ${cronSecret}`, ...selfHeaders },
+    });
+    const body = await asJson(res);
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${JSON.stringify(body).slice(0, 300)}`);
+    return body;
+  });
 
   // 1. Publish backstop (same auth, same host)
   await step("publish-scheduled", async () => {
