@@ -3,7 +3,8 @@
  *
  *   0. write-back        → /api/cron/sync-published (publish app's posted
  *                          reels → Notion Status=Posted + IG link)
- *   1. publish backstop  → /api/cron/publish-scheduled (same-day catch-up)
+ *   (1. publish backstop — removed 2026-12-12; Strategy no longer posts on a
+ *       schedule, the publish app does)
  *   2. IG token refresh  → /api/auth/instagram/refresh (all expiring ≤7 days;
  *                          tokens die ~60 days — this kills the silent cliff)
  *   3. metrics sync      → /api/accounts/[id]/posts/sync per connected account
@@ -64,9 +65,8 @@ export async function GET(req: NextRequest) {
     }
   };
 
-  // 0. Publish → Notion write-back. Runs BEFORE the backstop so a reel the
-  //    publish app already posted gets its IG link in Notion first — the
-  //    backstop skips any post that has one, so it can't re-post it.
+  // 0. Publish → Notion write-back: the publish app's posted reels get
+  //    Status=Posted + IG link in Notion.
   await step("sync-published", async () => {
     const res = await fetch(`${origin}/api/cron/sync-published`, {
       headers: { authorization: `Bearer ${cronSecret}`, ...selfHeaders },
@@ -76,15 +76,10 @@ export async function GET(req: NextRequest) {
     return body;
   });
 
-  // 1. Publish backstop (same auth, same host)
-  await step("publish-scheduled", async () => {
-    const res = await fetch(`${origin}/api/cron/publish-scheduled`, {
-      headers: { authorization: `Bearer ${cronSecret}`, ...selfHeaders },
-    });
-    const body = await asJson(res);
-    if (!res.ok) throw new Error(`HTTP ${res.status}: ${JSON.stringify(body).slice(0, 300)}`);
-    return body;
-  });
+  // (1. Publish backstop — REMOVED 2026-12-12 per Thomas, along with the
+  //  20:00 publish-scheduled cron: Strategy no longer posts on a schedule.
+  //  Scheduled posting belongs to the publish app; carousels wait until it
+  //  handles them. Manual button + MCP publish_post are unchanged.)
 
   // 2. Token refresh — all tokens expiring within the route's 7-day window
   await step("token-refresh", async () => {

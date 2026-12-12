@@ -6,8 +6,9 @@
  * slides, and it has no IG post link yet (idempotent — never double-posts).
  * Approved-but-not-Scheduled posts are left untouched.
  *
- * Wire it in vercel.json:
- *   { "crons": [{ "path": "/api/cron/publish-scheduled", "schedule": "30 23 * * *" }] }
+ * NOT SCHEDULED (since 2026-12-12): its 20:00 cron and the orchestrator's
+ * 23:30 backstop step were removed — scheduled posting belongs to the publish
+ * app now. The route stays for a manual, CRON_SECRET-authed trigger only.
  * Vercel sends `Authorization: Bearer $CRON_SECRET` automatically when
  * CRON_SECRET is set in the project env.
  *

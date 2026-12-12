@@ -6,8 +6,8 @@
  *   POST /api/cron/sync-published  { "revert": <changes from a previous run> }
  *                                            put those rows back exactly
  *
- * Runs nightly as the first step of the orchestrator (before its
- * publish-scheduled backstop). Same CRON_SECRET bearer as the other crons.
+ * Runs nightly as the first step of the 23:30 orchestrator. Same
+ * CRON_SECRET bearer as the other crons.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { syncPublishedToNotion, revertWriteback, type WritebackChange } from "@/lib/publish/writeback";
