@@ -17,11 +17,11 @@
 import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { getAccountById } from "@/lib/mongodb/accounts";
-import { getPosts, getPostById, updatePostStatus } from "@/lib/notion";
-import { getNotionClient } from "@/lib/notion/client";
-import { publishSlidesToInstagram, type IgTarget } from "@/lib/publish/instagram";
+import { getPosts, getPostById } from "@/lib/notion";
+import type { IgTarget } from "@/lib/publish/instagram";
+import { sendNow } from "@/lib/publish/handover";
 import { getPublishOwnership, ownershipBlocker, LEDGER_UNREACHABLE } from "@/lib/publish/writeback";
-import type { NotionConfig } from "@/lib/notion/types";
+import type { NotionConfig, PostStatus } from "@/lib/notion/types";
 import { syncAccountPosts } from "@/lib/sync/instagram-posts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -29,7 +29,7 @@ type AnyAccount = any;
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyPost = any;
 
-const PUBLISHABLE_STATUSES = ["Approved", "Scheduled"];
+const PUBLISHABLE_STATUSES: PostStatus[] = ["Approved", "Scheduled"];
 
 function json(data: unknown) {
   return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }] };
@@ -64,9 +64,12 @@ export function publishBlockers(post: AnyPost): string[] {
 async function ledgerBlockers(): Promise<(postId: string) => string[]> {
   try {
     const ownership = await getPublishOwnership();
+    // A still-"scheduled" job isn't a blocker any more: publish_post runs that
+    // same job now (send now). Any other status (publishing / published /
+    // failed / canceled) is.
     return (postId) => {
       const owner = ownership.ownerOf(postId);
-      return owner ? [ownershipBlocker(owner)] : [];
+      return owner && owner.status !== "scheduled" ? [ownershipBlocker(owner)] : [];
     };
   } catch (err) {
     const msg = `${LEDGER_UNREACHABLE} (${err instanceof Error ? err.message : "error"})`;
@@ -177,51 +180,21 @@ export function registerPublishTools(server: McpServer) {
     },
     async ({ accountId, postId, confirm }) => {
       if (confirm !== true) return fail("Refused: confirm must be true");
-      let target: { notion: NotionConfig; ig: IgTarget };
-      let post: AnyPost;
+      // Posting goes through the publish app now (Strategy no longer calls
+      // Instagram for carousels): job for "now" → run it → Notion write-back.
       try {
-        target = await loadTarget(accountId);
-        // Fresh read right before posting: current status + fresh signed slide URLs.
-        post = await getPostById(target.notion, postId);
-        if (!post) return fail("Post not found in Notion");
-        const blockers = [...publishBlockers(post), ...(await ledgerBlockers())(post.id)];
-        if (blockers.length) return fail(`Not published: ${blockers.join("; ")}`);
-      } catch (err) {
-        return fail(err instanceof Error ? err.message : "Publish check failed");
-      }
-
-      let permalink: string;
-      let mediaId: string;
-      try {
-        ({ permalink, mediaId } = await publishSlidesToInstagram({
-          slides: slidesOf(post),
-          caption: post.caption ?? "",
-          ig: target.ig,
-          blobPrefix: `mcp/${accountId}/${postId}`,
-        }));
-      } catch (err) {
-        return fail(
-          `Instagram publish failed: ${err instanceof Error ? err.message : "unknown error"}. Do not retry blindly — check the account first.`
-        );
-      }
-
-      // It's live. A Notion write-back failure must NOT read as a failed publish
-      // (that would invite a retry = double post).
-      let notionUpdated = true;
-      let warning: string | undefined;
-      try {
-        await updatePostStatus(target.notion, postId, "Posted");
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        await (getNotionClient().pages as any).update({
-          page_id: postId,
-          properties: { "IG post link": { url: permalink } },
+        const r = await sendNow(accountId, postId, { allowedStatuses: PUBLISHABLE_STATUSES });
+        return json({
+          published: true,
+          title: r.title,
+          permalink: r.permalink,
+          jobId: r.jobId,
+          notionUpdated: r.notionUpdated,
+          ...(r.warning ? { warning: r.warning } : {}),
         });
       } catch (err) {
-        notionUpdated = false;
-        warning = `Posted, but Notion write-back failed (${err instanceof Error ? err.message : "error"}). Set Status=Posted and the IG link by hand so the cron never re-posts it.`;
+        return fail(err instanceof Error ? err.message : "Publish failed. Do not retry blindly — check the account first.");
       }
-
-      return json({ published: true, title: post.title, permalink, mediaId, notionUpdated, ...(warning ? { warning } : {}) });
     }
   );
   server.registerTool(

@@ -1,6 +1,8 @@
 /**
  * Nightly orchestrator — one Hobby-plan cron slot doing everything due daily:
  *
+ *  00. handover         → /api/cron/enqueue-scheduled (Notion Scheduled
+ *                          carousels → publish jobs; publish posts at 20:00)
  *   0. write-back        → /api/cron/sync-published (publish app's posted
  *                          reels → Notion Status=Posted + IG link)
  *   (1. publish backstop — removed 2026-12-12; Strategy no longer posts on a
@@ -65,8 +67,20 @@ export async function GET(req: NextRequest) {
     }
   };
 
-  // 0. Publish → Notion write-back: the publish app's posted reels get
-  //    Status=Posted + IG link in Notion.
+  // 00. Carousel handover: Notion Scheduled posts → publish jobs (publish's
+  //     20:00 cron posts them). Never posts by itself.
+  await step("enqueue-scheduled", async () => {
+    const res = await fetch(`${origin}/api/cron/enqueue-scheduled`, {
+      headers: { authorization: `Bearer ${cronSecret}`, ...selfHeaders },
+    });
+    const body = await asJson(res);
+    if (!res.ok) throw new Error(`HTTP ${res.status}: ${JSON.stringify(body).slice(0, 300)}`);
+    if (body.errors) throw new Error(`${body.errors} post(s) failed to hand over — see detail`);
+    return body;
+  });
+
+  // 0. Publish → Notion write-back: the publish app's posted reels and
+  //    carousels get Status=Posted + IG link in Notion.
   await step("sync-published", async () => {
     const res = await fetch(`${origin}/api/cron/sync-published`, {
       headers: { authorization: `Bearer ${cronSecret}`, ...selfHeaders },

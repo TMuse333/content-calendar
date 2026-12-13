@@ -24,11 +24,14 @@ import { getPostById, updatePostStatus } from "@/lib/notion";
 import { getNotionClient } from "@/lib/notion/client";
 import type { NotionConfig, PostStatus } from "@/lib/notion/types";
 
-interface PublishJob {
+export interface PublishJob {
   jobId: string;
   accountId: string;
   notionPostId?: string;
+  kind?: "reel" | "carousel"; // absent on rows from before carousels = reel
   status: string;
+  scheduledFor?: string;
+  payload?: { caption: string; slides?: string[]; videoUrl?: string };
   result?: { platformPostId: string; permalink: string; publishedAt: string };
 }
 
@@ -54,13 +57,13 @@ export interface WritebackResult {
   errors: { jobId: string; error: string }[];
 }
 
-function publishBase(): string {
+export function publishBase(): string {
   const base = process.env.PUBLISH_SERVICE_URL || process.env.METRICS_SOURCE_URL;
   if (!base) throw new Error("PUBLISH_SERVICE_URL (or METRICS_SOURCE_URL) not set");
   return base.replace(/\/$/, "");
 }
 
-async function fetchAllJobs(): Promise<PublishJob[]> {
+export async function fetchAllJobs(): Promise<PublishJob[]> {
   const res = await fetch(`${publishBase()}/api/jobs`, {
     headers: { authorization: `Bearer ${process.env.PUBLISH_API_KEY ?? ""}` },
     cache: "no-store",
