@@ -21,8 +21,13 @@ export function fromResult(r: { ok: true } | DoorError, okStatus = 200): NextRes
   return r.ok ? json(r, okStatus) : json(r, r.status);
 }
 
+/**
+ * Base of the client-facing intake link. Always the PUBLIC strategy app: Meta's
+ * OAuth redirect URIs point at strategy.syntellic.ai, so Instagram can only be
+ * connected there, even when this door runs locally.
+ */
 export function appUrl(): string {
-  return process.env.NEXT_PUBLIC_APP_URL || process.env.NEXTAUTH_URL || "https://strategy.syntellic.ai";
+  return process.env.STRATEGY_PUBLIC_URL || "https://strategy.syntellic.ai";
 }
 
 export async function body<T>(req: Request): Promise<T | null> {
