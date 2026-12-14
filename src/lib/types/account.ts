@@ -100,15 +100,51 @@ export interface BrandConfig {
 
 // Client billing status
 export interface BillingStatus {
-  status: "unpaid" | "paid";
+  status?: "unpaid" | "paid";
   paidAt?: Date;
+  /** The signed term, as sold in the purser (onboard). Written by the activation handoff. */
+  term?: BillingTerm;
+}
+
+export interface BillingTerm {
+  orderId: string;          // purser order id, e.g. "0003"
+  start: string;            // YYYY-MM-DD, first day of service
+  end: string;              // YYYY-MM-DD, last day of service
+  monthly: number;          // CAD per month (what they pay)
+  scheduled: boolean;       // card on file + Stripe schedule created
+  stripeMode: "test" | "live";
 }
 
 // Package limits for deliverables
 export interface PackageLimits {
-  carousels: number;
-  graphics: number;
-  videos: number;
+  carousels?: number;
+  graphics?: number;
+  videos?: number;
+  /** What was sold (snapshot from the signed order). Written by the activation handoff. */
+  plan?: SoldPlan;
+}
+
+export interface SoldPlan {
+  name: string;
+  videosPerMonth: number;
+  storyCalls: number;
+  entitlements: string[];
+}
+
+/** The Activation cycle's record on the account (notify: src/lib/cycles.ts, A4–A8). */
+export interface ActivationRecord {
+  source: "onboard";
+  linkedAt: Date;
+  created: boolean;          // true = this door created the account; false = linked an existing one
+  dealAt?: Date;
+  dealHash?: string;
+  notionAt?: Date;
+  driveAt?: Date;
+  baselineId?: string;       // publish baselines.baselineId (A5)
+  baselineAt?: Date;
+  reviewId?: string;         // strategy intake_reviews id (A6)
+  treeProposalId?: string;   // strategy tree_proposals id (A7)
+  initializedAt?: Date;      // A8
 }
 
 // Client review portal config
@@ -201,6 +237,12 @@ export interface StrategyAccount {
 
   // True for demo/test accounts (never mix with real client data)
   isDemo?: boolean;
+
+  // The Activation cycle (onboard → strategy init). Absent on accounts set up by hand.
+  activation?: ActivationRecord;
+
+  // Written by captureBaseline (lib/baseline/capture.ts); typed here for readers.
+  baselineStatus?: { state: string; baselineId?: string; capturedAt?: string | Date; source?: string; attemptedAt?: string | Date; error?: string };
 
   // Metadata
   status: AccountStatus;
