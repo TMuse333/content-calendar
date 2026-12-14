@@ -294,6 +294,7 @@ export interface ActivationStatus {
   review?: { reviewId: string };
   initializedAt?: string;
   homePath?: string;
+  references?: string[];
   plan?: { id: string; sharedAt?: string; approvedAt?: string; approved: number; total: number };
   intakeLink: string;
 }
@@ -323,6 +324,7 @@ export function activationStatus(a: Record<string, unknown> | null, id: string, 
     ...(act?.baselineId ? { baseline: { baselineId: act.baselineId, at: iso(act.baselineAt) } } : {}),
     ...(act?.reviewId ? { review: { reviewId: act.reviewId } } : {}),
     ...(act?.initializedAt ? { initializedAt: iso(act.initializedAt) } : {}),
+    ...(((a.clientHome as { references?: { url: string }[] } | undefined)?.references ?? []).length ? { references: (a.clientHome as { references: { url: string }[] }).references.map((r) => r.url) } : {}),
     ...((a.clientHome as { token?: string } | undefined)?.token ? { homePath: `/c/${(a.clientHome as { token: string }).token}` } : {}),
     ...(act?.plan ? { plan: { id: act.plan.id, sharedAt: iso(act.plan.sharedAt), approvedAt: iso(act.plan.approvedAt), approved: act.plan.approved ?? 0, total: act.plan.total ?? 0 } } : {}),
     intakeLink,
