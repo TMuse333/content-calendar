@@ -7,6 +7,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { getAccountById } from "@/lib/mongodb/accounts";
+import { loadIgCredentials, unavailableStatus } from "@/lib/platforms/credentials";
 import { fetchPostInsights } from "@/lib/platforms/instagram";
 
 export const dynamic = "force-dynamic";
@@ -30,20 +31,20 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     }
 
     const instagram = account.platforms?.instagram;
-    if (!instagram?.connected || !instagram.userId || !instagram.accessToken) {
+    if (!instagram?.connected) {
       return NextResponse.json(
         { error: "Instagram not connected for this account" },
         { status: 400 }
       );
     }
+    const ig = await loadIgCredentials(id);
+    if (!ig.ok) {
+      return NextResponse.json({ error: ig.error }, { status: unavailableStatus(ig, 400) });
+    }
 
     // Fetch posts from Instagram (don't save)
     const result = await fetchPostInsights({
-      credentials: {
-        instagramId: instagram.userId,
-        accessToken: instagram.accessToken,
-        apiHost: instagram.apiHost,
-      },
+      credentials: ig.creds,
       limit,
     });
 

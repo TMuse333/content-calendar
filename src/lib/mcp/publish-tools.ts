@@ -18,7 +18,6 @@ import { z } from "zod";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { getAccountById } from "@/lib/mongodb/accounts";
 import { getPosts, getPostById } from "@/lib/notion";
-import type { IgTarget } from "@/lib/publish/instagram";
 import { sendNow } from "@/lib/publish/handover";
 import { getPublishOwnership, ownershipBlocker, LEDGER_UNREACHABLE } from "@/lib/publish/writeback";
 import type { NotionConfig, PostStatus } from "@/lib/notion/types";
@@ -77,12 +76,13 @@ async function ledgerBlockers(): Promise<(postId: string) => string[]> {
   }
 }
 
-async function loadTarget(accountId: string): Promise<{ notion: NotionConfig; ig: IgTarget }> {
+/** Posting goes through publish (which holds the login), so no token is needed here. */
+async function loadTarget(accountId: string): Promise<{ notion: NotionConfig; ig: { username?: string } }> {
   const account = (await getAccountById(accountId)) as AnyAccount;
   if (!account) throw new Error(`Account "${accountId}" not found — use list_accounts for valid ids`);
   if (!account.notion?.postsDataSourceId) throw new Error(`Account "${accountId}" has no Notion config`);
   const instagram = account.platforms?.instagram;
-  if (!instagram?.connected || !instagram.accessToken || !instagram.userId) {
+  if (!instagram?.connected) {
     throw new Error(`Instagram is not connected on "${accountId}"`);
   }
   return {
@@ -90,12 +90,7 @@ async function loadTarget(accountId: string): Promise<{ notion: NotionConfig; ig
       postsDataSourceId: account.notion.postsDataSourceId,
       topicsDataSourceId: account.notion.topicsDataSourceId || "",
     },
-    ig: {
-      accessToken: instagram.accessToken,
-      userId: instagram.userId,
-      apiHost: instagram.apiHost,
-      username: instagram.username,
-    },
+    ig: { username: instagram.username },
   };
 }
 
