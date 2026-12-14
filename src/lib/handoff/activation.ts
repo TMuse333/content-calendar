@@ -340,14 +340,14 @@ export type PublishCall = (path: string, body: unknown) => Promise<{ status: num
 
 export type BaselineResult = { ok: true; reply: PublishBaselineReply } | DoorError;
 
-export async function requestBaseline(col: AccountsCol, publish: PublishCall, id: string, opts: { dryRun?: boolean; force?: boolean }, now = new Date()): Promise<BaselineResult> {
+export async function requestBaseline(col: AccountsCol, publish: PublishCall, id: string, opts: { dryRun?: boolean; force?: boolean; days?: number }, now = new Date()): Promise<BaselineResult> {
   const a = await linkedAccount(col, id);
   if (isErr(a)) return a;
   const ig = (a.platforms as { instagram?: { connected?: boolean } } | undefined)?.instagram;
   if (!ig?.connected) return { ok: false, status: 409, error: "Instagram not connected yet: the client opens the intake link first" };
   let r: { status: number; body: PublishBaselineReply };
   try {
-    r = await publish(`/api/baseline/${encodeURIComponent(id)}`, { dryRun: Boolean(opts.dryRun), force: Boolean(opts.force) });
+    r = await publish(`/api/baseline/${encodeURIComponent(id)}`, { dryRun: Boolean(opts.dryRun), force: Boolean(opts.force), ...(opts.days ? { days: opts.days } : {}) });
   } catch (err) {
     return { ok: false, status: 502, error: `publish unreachable: ${err instanceof Error ? err.message : String(err)}` };
   }

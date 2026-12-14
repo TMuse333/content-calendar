@@ -2,7 +2,7 @@
  * POST /api/handoff/activation/[id]/baseline — A5: ask publish to pull the baseline
  * (last 30 days of posts × per-post metrics + account totals). publish reads the
  * Instagram login itself (CP3: publish owns logins); strategy never sends a token.
- * Body: { dryRun?, force? }. Caller: purser (the activation page's "Pull baseline").
+ * Body: { dryRun?, force?, days? (7–365, default 30) }. Caller: purser (the activation page's "Pull baseline").
  * publish emits baseline.captured.
  */
 import { requestBaseline, type PublishCall } from "@/lib/handoff/activation";
@@ -33,7 +33,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const no = refuse(req, ["purser"]);
   if (no) return no;
   const { id } = await params;
-  const b = (await body<{ dryRun?: boolean; force?: boolean }>(req)) ?? {};
+  const b = (await body<{ dryRun?: boolean; force?: boolean; days?: number }>(req)) ?? {};
   try {
     return fromResult(await requestBaseline(await accountsCol(), callPublish, id, b));
   } catch (err) {
