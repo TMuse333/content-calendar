@@ -292,8 +292,9 @@ export interface ActivationStatus {
   instagram: { connected: boolean; username?: string };
   baseline?: { baselineId: string; at?: string };
   review?: { reviewId: string };
-  treeProposalId?: string;
   initializedAt?: string;
+  homePath?: string;
+  plan?: { id: string; sharedAt?: string; approvedAt?: string; approved: number; total: number };
   intakeLink: string;
 }
 
@@ -321,8 +322,9 @@ export function activationStatus(a: Record<string, unknown> | null, id: string, 
     instagram: { connected: Boolean(ig?.connected), username: ig?.username },
     ...(act?.baselineId ? { baseline: { baselineId: act.baselineId, at: iso(act.baselineAt) } } : {}),
     ...(act?.reviewId ? { review: { reviewId: act.reviewId } } : {}),
-    ...(act?.treeProposalId ? { treeProposalId: act.treeProposalId } : {}),
     ...(act?.initializedAt ? { initializedAt: iso(act.initializedAt) } : {}),
+    ...((a.clientHome as { token?: string } | undefined)?.token ? { homePath: `/c/${(a.clientHome as { token: string }).token}` } : {}),
+    ...(act?.plan ? { plan: { id: act.plan.id, sharedAt: iso(act.plan.sharedAt), approvedAt: iso(act.plan.approvedAt), approved: act.plan.approved ?? 0, total: act.plan.total ?? 0 } } : {}),
     intakeLink,
   };
 }
@@ -400,4 +402,20 @@ export async function storeIntakeReview(accounts: AccountsCol, reviews: ReviewsC
   );
   await accounts.updateOne({ id }, { $set: { "activation.reviewId": reviewId, updatedAt: now } });
   return { ok: true, action: "stored", reviewId };
+}
+
+// ── the client home (Waterline home): one token per account ──────────────────
+
+export type HomeResult = { ok: true; action: "created" | "exists"; token: string; path: string } | DoorError;
+
+export async function ensureClientHome(col: AccountsCol, id: string, newToken: () => string, now = new Date()): Promise<HomeResult> {
+  const a = await linkedAccount(col, id);
+  if (isErr(a)) return a;
+  const existing = (a.clientHome as { token?: string } | undefined)?.token;
+  if (existing) return { ok: true, action: "exists", token: existing, path: `/c/${existing}` };
+  const token = newToken();
+  await col.updateOne({ id, "clientHome.token": { $exists: false } }, { $set: { clientHome: { token, createdAt: now }, updatedAt: now } });
+  const after = await col.findOne({ id });
+  const t = (after?.clientHome as { token?: string } | undefined)?.token ?? token;
+  return { ok: true, action: "created", token: t, path: `/c/${t}` };
 }

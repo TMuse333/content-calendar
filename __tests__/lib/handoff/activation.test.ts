@@ -7,6 +7,7 @@ import {
   requestBaseline,
   storeIntakeReview,
   activationStatus,
+  ensureClientHome,
   parseNotionPageId,
   parseDriveFolderId,
   classifyDbTitle,
@@ -305,5 +306,25 @@ describe("activationStatus", () => {
     expect(JSON.stringify(s)).not.toContain("SECRET");
     expect(s).toMatchObject({ exists: true, linked: true, instagram: { connected: true, username: "syntellic" }, intakeLink: "https://strategy.syntellic.ai/onboard/syntellic" });
     expect(activationStatus(null, "greg-caseley", "x")).toMatchObject({ exists: false, protected: true });
+  });
+});
+
+// ---------- client home ----------
+
+describe("ensureClientHome", () => {
+  it("mints one token per account and returns the same one after", async () => {
+    const { col, docs } = fakeCol();
+    await createOrLink(col, { id: "syntellic", name: "Syntellic" });
+    let n = 0;
+    const mint = () => `tok${++n}`;
+    expect(await ensureClientHome(col, "syntellic", mint)).toMatchObject({ ok: true, action: "created", token: "tok1", path: "/c/tok1" });
+    expect(await ensureClientHome(col, "syntellic", mint)).toMatchObject({ ok: true, action: "exists", token: "tok1" });
+    expect(get(docs[0], "clientHome.token")).toBe("tok1");
+    expect(activationStatus(docs[0], "syntellic", "x").homePath).toBe("/c/tok1");
+  });
+  it("needs a linked account; refuses protected ids", async () => {
+    const { col } = fakeCol([{ id: "acme", name: "Acme" }, { ...GREG, activation: { source: "onboard" } }]);
+    expect(await ensureClientHome(col, "acme", () => "t")).toMatchObject({ ok: false, status: 409 });
+    expect(await ensureClientHome(col, "greg-caseley", () => "t")).toMatchObject({ ok: false, status: 403 });
   });
 });

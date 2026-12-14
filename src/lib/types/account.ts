@@ -143,8 +143,9 @@ export interface ActivationRecord {
   baselineId?: string;       // publish baselines.baselineId (A5)
   baselineAt?: Date;
   reviewId?: string;         // strategy intake_reviews id (A6)
-  treeProposalId?: string;   // strategy tree_proposals id (A7)
-  initializedAt?: Date;      // A8
+  initializedAt?: Date;      // A7: operator marked the tree ready
+  /** A8–A9: the month-1 plan shared with the client (strategy.plans) */
+  plan?: { id: string; sharedAt?: Date; approvedAt?: Date; approved?: number; total?: number };
 }
 
 // Client review portal config
@@ -240,6 +241,9 @@ export interface StrategyAccount {
 
   // The Activation cycle (onboard → strategy init). Absent on accounts set up by hand.
   activation?: ActivationRecord;
+
+  // The client's Waterline home (/c/<token>): one revocable token per account.
+  clientHome?: { token: string; createdAt: Date; revokedAt?: Date };
 
   // Written by captureBaseline (lib/baseline/capture.ts); typed here for readers.
   baselineStatus?: { state: string; baselineId?: string; capturedAt?: string | Date; source?: string; attemptedAt?: string | Date; error?: string };
