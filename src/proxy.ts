@@ -36,9 +36,12 @@ const PUBLIC_PREFIXES = [
   "/api/mcp-publish/", // secret in path, timing-safe
   // Meta / Instagram OAuth: Meta redirects the client's browser here, and
   // calls deauthorize/data-deletion server-to-server
-  "/api/auth/instagram/connect",
+  // Instagram: the connect routes stay behind the login (only the operator's
+  // pages start a connection); Meta's redirects and callbacks stay public.
   "/api/auth/instagram/callback",
-  "/api/auth/instagram-login/",
+  "/api/auth/instagram-login/callback",
+  "/api/auth/instagram-login/deauthorize",
+  "/api/auth/instagram-login/data-deletion",
   // Embeddable chat + website tracking (CORS *, called from client sites)
   "/api/chat",
   "/api/tracking/event",
