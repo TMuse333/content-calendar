@@ -17,6 +17,11 @@
  */
 import { z } from "zod";
 import { unzipSync } from "fflate";
+
+const MAX_ZIP_BYTES = 100_000_000;
+const MAX_ZIP_ENTRIES = 50;
+const MAX_ENTRY_BYTES = 25_000_000;
+const MAX_UNZIPPED_BYTES = 200_000_000;
 import sharp from "sharp";
 import type { McpServer } from "@modelcontextprotocol/server";
 import { getAccountById } from "@/lib/mongodb/accounts";
@@ -125,7 +130,26 @@ export function registerStageTools(server: McpServer) {
         if (!zip) return fail(`"${zipName}" not found in ${INBOX_NAME}. Available: ${zips.map((f) => f.name).join(", ")}`);
 
         // unzip + validate
-        const slides = pickSlides(unzipSync(new Uint8Array(await downloadFile(zip.id))));
+        const zipBytes = await downloadFile(zip.id);
+        if (zipBytes.byteLength > MAX_ZIP_BYTES) return fail(`Zip is larger than ${MAX_ZIP_BYTES / 1_000_000} MB`);
+        let entries = 0;
+        let total = 0;
+        let tooBig = false;
+        const slides = pickSlides(
+          unzipSync(new Uint8Array(zipBytes), {
+            // Guard against zip bombs: cap entry count, per-file and total unpacked size.
+            filter: (f) => {
+              entries += 1;
+              total += f.originalSize;
+              if (entries > MAX_ZIP_ENTRIES || f.originalSize > MAX_ENTRY_BYTES || total > MAX_UNZIPPED_BYTES) {
+                tooBig = true;
+                return false;
+              }
+              return true;
+            },
+          })
+        );
+        if (tooBig) return fail("Zip has too many files or unpacks too large — carousels need 2–10 images");
         if (slides.length < 2 || slides.length > 10) {
           return fail(`Zip has ${slides.length} usable images — carousels need 2–10`);
         }

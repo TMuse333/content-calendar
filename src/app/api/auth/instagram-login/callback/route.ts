@@ -6,36 +6,28 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { MongoClient } from "mongodb";
 import { captureBaseline, type BaselineDb } from "@/lib/baseline/capture";
 import { exchangeIgLoginCode, igLoginRedirectUri } from "@/lib/platforms/ig-login";
+import { verifyOAuthState, clearNonceCookie } from "@/lib/security/oauth-state";
 
 export const maxDuration = 60;
 
-function decodeState(state: string | null): { accountId?: string; source?: string } {
-  if (!state) return {};
-  for (const enc of ["base64url", "base64"] as const) {
-    try {
-      return JSON.parse(Buffer.from(state, enc).toString());
-    } catch {
-      /* try next */
-    }
-  }
-  return {};
-}
-
 export async function GET(request: NextRequest) {
   const sp = request.nextUrl.searchParams;
-  const { accountId, source } = decodeState(sp.get("state"));
   const origin = request.nextUrl.origin;
   const fail = (msg: string) =>
     NextResponse.redirect(new URL(`/connected?status=error&message=${encodeURIComponent(msg)}`, origin));
-
-  if (sp.get("error")) return fail(sp.get("error_description") || "Instagram connection was cancelled.");
-  const code = sp.get("code");
-  if (!code || !accountId) return fail("Missing information from Instagram. Please try again.");
 
   const appId = process.env.IG_LOGIN_APP_ID;
   const appSecret = process.env.IG_LOGIN_APP_SECRET;
   const mongoUri = process.env.MONGODB_URI;
   if (!appId || !appSecret || !mongoUri) return fail("App not configured. Contact Thomas.");
+
+  const verified = verifyOAuthState(sp.get("state"), appSecret, request);
+  if (!verified) return fail("This connection link expired or was started in another browser. Please start again.");
+  const { accountId, source } = verified;
+
+  if (sp.get("error")) return fail(sp.get("error_description") || "Instagram connection was cancelled.");
+  const code = sp.get("code");
+  if (!code) return fail("Missing information from Instagram. Please try again.");
 
   const baseUrl = process.env.NEXTAUTH_URL || origin;
   let result;
@@ -99,5 +91,5 @@ export async function GET(request: NextRequest) {
       : hasNotion
         ? `/account/${accountId}/client-view?instagram=connected&username=${u}`
         : `/connected?status=ok&username=${u}`;
-  return NextResponse.redirect(new URL(path, origin));
+  return clearNonceCookie(NextResponse.redirect(new URL(path, origin)));
 }

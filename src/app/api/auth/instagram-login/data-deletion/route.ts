@@ -4,18 +4,16 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { MongoClient } from "mongodb";
+import { verifySignedRequest } from "@/lib/security/oauth-state";
 import { randomBytes } from "crypto";
 
 export async function POST(request: NextRequest) {
   const form = await request.formData().catch(() => null);
   const signed = (form?.get("signed_request") as string) ?? "";
-  let userId: string | null = null;
-  try {
-    const payload = JSON.parse(Buffer.from(signed.split(".")[1] ?? "", "base64url").toString());
-    userId = payload.user_id ? String(payload.user_id) : null;
-  } catch {
-    /* ignore */
-  }
+  const secret = process.env.IG_LOGIN_APP_SECRET;
+  const payload = secret ? verifySignedRequest(signed, secret) : null;
+  if (!payload) return NextResponse.json({ error: "Invalid signed_request" }, { status: 400 });
+  const userId = payload.user_id ? String(payload.user_id) : null;
   if (userId && process.env.MONGODB_URI) {
     const client = await MongoClient.connect(process.env.MONGODB_URI);
     try {
