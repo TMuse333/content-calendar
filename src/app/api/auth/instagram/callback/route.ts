@@ -14,6 +14,7 @@ import { captureBaseline, type BaselineDb } from "@/lib/baseline/capture";
 // Leave room for the post-redirect baseline capture.
 export const maxDuration = 60;
 import { MongoClient } from "mongodb";
+import { verifyOAuthState, clearNonceCookie } from "@/lib/security/oauth-state";
 
 interface FacebookTokenResponse {
   access_token: string;
@@ -50,22 +51,16 @@ export async function GET(request: NextRequest) {
   let targetUsername: string | undefined;
   let source: string | undefined;
 
-  if (state) {
-    try {
-      const decoded = JSON.parse(Buffer.from(state, "base64").toString());
-      accountId = decoded.accountId;
-      targetUsername = decoded.targetUsername;
-      source = decoded.source;
-    } catch {
-      return NextResponse.redirect(
-        new URL("/settings?error=Invalid+state", request.nextUrl.origin)
-      );
-    }
-  } else {
+  const stateSecret = process.env.INSTAGRAM_APP_SECRET;
+  const verified = stateSecret ? verifyOAuthState(state, stateSecret, request) : null;
+  if (!verified) {
     return NextResponse.redirect(
-      new URL("/settings?error=Missing+state", request.nextUrl.origin)
+      new URL("/connected?status=error&message=" + encodeURIComponent("This connection link expired or was started in another browser. Please start again."), request.nextUrl.origin)
     );
   }
+  accountId = verified.accountId;
+  targetUsername = verified.targetUsername ?? undefined;
+  source = verified.source ?? undefined;
 
   // Helper for error redirects
   const errorRedirect = (msg: string) => {
@@ -273,7 +268,7 @@ export async function GET(request: NextRequest) {
 
     const successUrl = new URL(redirectPath, request.nextUrl.origin);
 
-    return NextResponse.redirect(successUrl.toString());
+    return clearNonceCookie(NextResponse.redirect(successUrl.toString()));
   } catch (err) {
     console.error("OAuth callback error:", err);
     return errorRedirect("Something went wrong. Please try again.");

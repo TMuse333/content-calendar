@@ -4,6 +4,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { buildIgAuthorizeUrl, igLoginRedirectUri } from "@/lib/platforms/ig-login";
+import { createOAuthState, setNonceCookie } from "@/lib/security/oauth-state";
 
 export async function GET(request: NextRequest) {
   const accountId = request.nextUrl.searchParams.get("accountId");
@@ -11,11 +12,15 @@ export async function GET(request: NextRequest) {
   if (!accountId) return NextResponse.json({ error: "accountId is required" }, { status: 400 });
 
   const appId = process.env.IG_LOGIN_APP_ID;
-  if (!appId || !process.env.IG_LOGIN_APP_SECRET) {
+  const appSecret = process.env.IG_LOGIN_APP_SECRET;
+  if (!appId || !appSecret) {
     return NextResponse.json({ error: "Instagram Login is not configured yet" }, { status: 500 });
   }
 
   const baseUrl = process.env.NEXTAUTH_URL || request.nextUrl.origin;
-  const state = Buffer.from(JSON.stringify({ accountId, source })).toString("base64url");
-  return NextResponse.redirect(buildIgAuthorizeUrl({ appId, redirectUri: igLoginRedirectUri(baseUrl), state }));
+  const { state, nonce } = createOAuthState({ accountId, source }, appSecret);
+  return setNonceCookie(
+    NextResponse.redirect(buildIgAuthorizeUrl({ appId, redirectUri: igLoginRedirectUri(baseUrl), state })),
+    nonce
+  );
 }
