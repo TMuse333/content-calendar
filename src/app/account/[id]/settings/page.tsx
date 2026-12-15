@@ -77,6 +77,8 @@ function SettingsContent() {
         setAgentSaved(true);
         await refreshAccounts();
         setTimeout(() => setAgentSaved(false), 2500);
+      } else {
+        setConnectionMessage({ type: "error", text: data.error || "Couldn't save the agent settings" });
       }
     } catch (error) {
       console.error("Failed to save agent config:", error);
