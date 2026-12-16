@@ -144,6 +144,7 @@ export interface ActivationRecord {
   baselineAt?: Date;
   reviewId?: string;         // strategy intake_reviews id (A6)
   initializedAt?: Date;      // A7: operator marked the tree ready
+  scheduleApprovedAt?: Date; // the videos approved (rev 4)
   /** A8–A9: the month-1 plan shared with the client (strategy.plans) */
   plan?: { id: string; sharedAt?: Date; approvedAt?: Date; approved?: number; total?: number };
 }

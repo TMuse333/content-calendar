@@ -133,6 +133,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
       }
       const next: ScheduleDoc = { ...doc, items, check, status: "approved", approvedAt: new Date().toISOString() };
       await saveSchedule(db, next);
+      await db.collection("accounts").updateOne({ id }, { $set: { "activation.scheduleApprovedAt": new Date(next.approvedAt!) } });
       await sendNotification({ accountId: id, event: "schedule.approved", visibility: "internal", data: { window: doc.window, videos: items.length }, lineage: lineageFor(id), idempotencyKey: `schedule.approved:${doc.id}` });
       return NextResponse.json({ ok: true, schedule: next });
     }

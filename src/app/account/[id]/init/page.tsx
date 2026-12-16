@@ -9,7 +9,7 @@
  * Nothing on this page is generated: no model writes the tree (decided 2026-12-14).
  */
 import { useCallback, useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { Loader2, Copy, Check, Plus, RotateCw } from "lucide-react";
 
 const SECRET_KEY = "publish-secret";
@@ -33,6 +33,7 @@ const statusColor: Record<string, string> = { Untested: "text-zinc-400", Testing
 
 export default function InitPage() {
   const { id } = useParams<{ id: string }>();
+  const fromOnboard = useSearchParams().get("from") === "onboard";
   const [secret, setSecret] = useState("");
   const [data, setData] = useState<InitData | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -113,6 +114,11 @@ export default function InitPage() {
           <button onClick={load} className="px-2 py-1 rounded border border-zinc-700 hover:border-zinc-500 flex items-center gap-1"><RotateCw className="w-3.5 h-3.5" /> Refresh</button>
         </div>
       </div>
+      {fromOnboard && (
+        <div className="mx-6 mt-4 rounded-lg border border-cyan-800 bg-cyan-950/30 p-3 text-sm">
+          Activation is done in onboard. Start here: say who speaks to whom, then write the tree. Baseline and the intake review appear on the left as they arrive. Next after the tree: <a className="text-cyan-400 hover:underline" href={`/account/${id}/schedule`}>the videos</a>.
+        </div>
+      )}
       <form
         className="mx-6 mt-4 rounded-lg border border-zinc-800 bg-zinc-900 p-3 flex flex-wrap items-center gap-2 text-sm"
         onSubmit={(e) => { e.preventDefault(); post("relationship", rel, "relationship saved"); }}
