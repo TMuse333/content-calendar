@@ -10,6 +10,7 @@ import { MongoClient } from "mongodb";
 import type { MonthlyReport, Baseline, Outcome } from "@/lib/types/results";
 import type { Post } from "@/lib/types/post";
 import { graphHost } from "@/lib/platforms/ig-graph";
+import { loadIgCredentials } from "@/lib/platforms/credentials";
 
 // Helper to get month boundaries
 function getMonthBoundaries(year: number, month: number) {
@@ -195,19 +196,17 @@ export async function POST(
 
     const { start, end, label } = getMonthBoundaries(year, month);
 
-    // Get account with Instagram credentials
     const account = await db.collection("accounts").findOne({ id: accountId });
 
-    // Fetch fresh Instagram insights for this period
+    // Fetch fresh Instagram insights for this period (credentials come from publish)
     let liveInsights: { profileVisits: number; reach: number; websiteClicks: number } | null = null;
-    if (account?.platforms?.instagram?.connected && account?.platforms?.instagram?.accessToken) {
-      liveInsights = await fetchInstagramInsights(
-        account.platforms.instagram.accessToken,
-        account.platforms.instagram.userId,
-        start,
-        end,
-        account.platforms.instagram.apiHost
-      );
+    if (account?.platforms?.instagram?.connected) {
+      const ig = await loadIgCredentials(accountId);
+      if (ig.ok) {
+        liveInsights = await fetchInstagramInsights(ig.creds.accessToken, ig.creds.instagramId, start, end, ig.creds.apiHost);
+      } else {
+        console.warn(`[reports] no live insights for ${accountId}: ${ig.error}`);
+      }
     }
 
     // Get posts from this month
