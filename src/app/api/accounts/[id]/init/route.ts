@@ -42,6 +42,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   ]);
   const act = (account.activation ?? {}) as Record<string, unknown>;
   return NextResponse.json({
+    relationship: (account.relationship as { speaker: string; audience: string } | undefined) ?? null,
     account: { id, name: account.name, isDemo: Boolean(account.isDemo), hasNotion: Boolean(config), instagram: (() => {
       const ig = (account.platforms as { instagram?: { connected?: boolean; username?: string } })?.instagram;
       return ig ? { connected: Boolean(ig.connected), username: ig.username } : null;

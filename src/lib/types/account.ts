@@ -242,6 +242,10 @@ export interface StrategyAccount {
   // The Activation cycle (onboard → strategy init). Absent on accounts set up by hand.
   activation?: ActivationRecord;
 
+  // Who speaks to whom (rev 4 B1): e.g. { speaker: "Syntellic, a marketing agency", audience: "real estate agents" }.
+  // The tree's rules are constant; this relationship is what varies per client.
+  relationship?: { speaker: string; audience: string; setAt?: Date };
+
   // The client's Waterline home (/c/<token>): one revocable token per account.
   clientHome?: { token: string; createdAt: Date; revokedAt?: Date };
 

@@ -15,8 +15,9 @@ import { Loader2, Copy, Check, Plus, RotateCw } from "lucide-react";
 const SECRET_KEY = "publish-secret";
 
 interface OutlineNode { id: string; name: string; level: string; parentId?: string; depth: number; status?: string; why?: string; fromSeedId?: string; notes?: string }
-interface TemplateBlock { source: { key: string; label: string; isSeed: boolean }; nodes: OutlineNode[]; error: string | null }
+interface TemplateBlock { source: { key: string; label: string; relationship: string; isSeed: boolean }; nodes: OutlineNode[]; error: string | null }
 interface InitData {
+  relationship: { speaker: string; audience: string } | null;
   account: { id: string; name: string; isDemo: boolean; hasNotion: boolean; instagram: { connected?: boolean; username?: string } | null };
   activation: { initializedAt: string | null; intakeCallId: string | null; baselineId: string | null; reviewId: string | null };
   baseline: { days: number; widened?: { from: number; postsInFrom: number }; account: { followers: number; reach: number }; summary: { posts: number; medianReach: number; byType: Record<string, number> }; posts: { permalink: string; mediaType: string; postedAt: string; caption: string; metrics: { reach: number } }[] } | null;
@@ -40,6 +41,7 @@ export default function InitPage() {
   const [tpl, setTpl] = useState("seed");
   const [form, setForm] = useState({ name: "", level: "Situation", parentId: "", why: "" });
   const [callId, setCallId] = useState("");
+  const [rel, setRel] = useState({ speaker: "", audience: "" });
 
   useEffect(() => {
     try {
@@ -61,6 +63,7 @@ export default function InitPage() {
     }
     setData(json);
     if (json.activation?.intakeCallId) setCallId(json.activation.intakeCallId);
+    if (json.relationship) setRel({ speaker: json.relationship.speaker, audience: json.relationship.audience });
   }, [id, secret]);
   useEffect(() => { load(); }, [load]);
 
@@ -110,6 +113,17 @@ export default function InitPage() {
           <button onClick={load} className="px-2 py-1 rounded border border-zinc-700 hover:border-zinc-500 flex items-center gap-1"><RotateCw className="w-3.5 h-3.5" /> Refresh</button>
         </div>
       </div>
+      <form
+        className="mx-6 mt-4 rounded-lg border border-zinc-800 bg-zinc-900 p-3 flex flex-wrap items-center gap-2 text-sm"
+        onSubmit={(e) => { e.preventDefault(); post("relationship", rel, "relationship saved"); }}
+      >
+        <span className="text-xs uppercase tracking-widest text-zinc-500">Who → whom</span>
+        <input id="rel-speaker" value={rel.speaker} onChange={(e) => setRel({ ...rel, speaker: e.target.value })} placeholder="Syntellic, a marketing agency" className="flex-1 min-w-[180px] bg-zinc-950 border border-zinc-700 rounded px-2 py-1" />
+        <span className="text-zinc-500">→</span>
+        <input id="rel-audience" value={rel.audience} onChange={(e) => setRel({ ...rel, audience: e.target.value })} placeholder="real estate agents" className="flex-1 min-w-[180px] bg-zinc-950 border border-zinc-700 rounded px-2 py-1" />
+        <button disabled={busy !== null || !rel.speaker.trim() || !rel.audience.trim()} className="px-3 py-1 rounded bg-cyan-700 hover:bg-cyan-600 disabled:opacity-40">{data.relationship ? "Update" : "Save"}</button>
+        <span className="text-xs text-zinc-500 w-full">The tree&apos;s rules stay the same for every client; this is what changes. The schedule and the plan speak from it.</span>
+      </form>
       {!data.account.hasNotion && <div className="mx-6 mt-4 p-3 rounded border border-amber-700 bg-amber-950/40 text-amber-200 text-sm">No Notion workspace on this account yet: finish Activation step 4 in onboard first.</div>}
 
       <div className="grid gap-4 p-6 lg:grid-cols-3">
@@ -165,7 +179,7 @@ export default function InitPage() {
           <div className="flex items-center gap-2">
             <h2 className="text-xs uppercase tracking-widest text-zinc-500">Templates</h2>
             <select value={tpl} onChange={(e) => setTpl(e.target.value)} className="ml-auto bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-xs">
-              {data.templates.map((t) => <option key={t.source.key} value={t.source.key}>{t.source.label} ({t.nodes.length})</option>)}
+              {data.templates.map((t) => <option key={t.source.key} value={t.source.key}>{t.source.label}{t.source.relationship ? ` · ${t.source.relationship}` : ""} ({t.nodes.length})</option>)}
             </select>
           </div>
           <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-2 max-h-[75vh] overflow-y-auto">

@@ -29,6 +29,7 @@ export interface TemplateNode {
 export interface TemplateSource {
   key: string;
   label: string;
+  relationship: string; // who → whom the template was written for
   isSeed: boolean; // only Seed Tree nodes set the client's "From seed" relation
   dataSourceId: string;
 }
@@ -42,11 +43,14 @@ export function templateSources(raw = process.env.TREE_TEMPLATE_SOURCES): Templa
     .map((s, i) => {
       const plain = s.replace("collection://", "");
       const at = plain.indexOf(":");
-      const label = at > 0 ? plain.slice(0, at).trim() : `Example ${i + 1}`;
+      const rawLabel = at > 0 ? plain.slice(0, at).trim() : `Example ${i + 1}`;
+      // optional relationship in brackets: "Greg's tree [agent → home buyers & sellers]"
+      const rel = rawLabel.match(/\[(.+)\]\s*$/);
+      const label = rel ? rawLabel.slice(0, rel.index).trim() : rawLabel;
       const id = (at > 0 ? plain.slice(at + 1) : plain).trim();
-      return { key: `ex${i + 1}`, label, isSeed: false, dataSourceId: id };
+      return { key: `ex${i + 1}`, label, relationship: rel?.[1].trim() ?? "", isSeed: false, dataSourceId: id };
     });
-  return [{ key: "seed", label: "Seed Tree (general)", isSeed: true, dataSourceId: SEED_TREE_DS }, ...extra];
+  return [{ key: "seed", label: "Seed Tree (general)", relationship: "agent → home buyers & sellers", isSeed: true, dataSourceId: SEED_TREE_DS }, ...extra];
 }
 
 const title = (p: unknown) => ((p as { title?: { plain_text?: string }[] })?.title ?? []).map((t) => t.plain_text ?? "").join("");
@@ -201,3 +205,20 @@ export async function markTreeReady(
   await accounts.updateOne({ id }, { $set: { "activation.initializedAt": now, "activation.intakeCallId": intakeCallId ?? null, updatedAt: now } });
   return { ok: true, action: "ready", situations: situations.length };
 }
+
+// ── the relationship (rev 4 B1) ──────────────────────────────────────────────
+
+export interface Relationship {
+  speaker: string;
+  audience: string;
+}
+
+export function validateRelationship(r: Partial<Relationship> | null | undefined): string | null {
+  const sp = r?.speaker?.trim() ?? "";
+  const au = r?.audience?.trim() ?? "";
+  if (!sp || !au) return "Say who speaks and to whom";
+  if (sp.length > 160 || au.length > 160) return "Keep each side under 160 characters";
+  return null;
+}
+
+export const relationshipLine = (r?: Relationship | null) => (r ? `${r.speaker.trim()} → ${r.audience.trim()}` : "");

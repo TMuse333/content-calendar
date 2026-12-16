@@ -1,16 +1,17 @@
 import { describe, it, expect } from "vitest";
-import { addNode, copyPlan, markTreeReady, outline, templateSources, validateNode, type TemplateNode, type TemplateSource } from "@/lib/init/tree";
+import { addNode, copyPlan, markTreeReady, outline, relationshipLine, templateSources, validateNode, validateRelationship, type TemplateNode, type TemplateSource } from "@/lib/init/tree";
 import type { TreeNode } from "@/lib/notion/tree";
 
 const node = (over: Partial<TreeNode>): TreeNode => ({ id: "n", name: "x", level: "Situation", childIds: [], storyIds: [], postIds: [], callIds: [], askIds: [], changeIds: [], ...over });
-const SEED: TemplateSource = { key: "seed", label: "Seed", isSeed: true, dataSourceId: "ds" };
-const EX: TemplateSource = { key: "ex1", label: "Example", isSeed: false, dataSourceId: "ds2" };
+const SEED: TemplateSource = { key: "seed", label: "Seed", relationship: "agent → buyers", isSeed: true, dataSourceId: "ds" };
+const EX: TemplateSource = { key: "ex1", label: "Example", relationship: "", isSeed: false, dataSourceId: "ds2" };
 
 describe("templates", () => {
   it("always offers the Seed Tree, plus examples from env", () => {
     expect(templateSources("").map((s) => s.key)).toEqual(["seed"]);
-    const s = templateSources("Greg's tree:collection://abc, def");
-    expect(s.slice(1)).toMatchObject([{ label: "Greg's tree", dataSourceId: "abc", isSeed: false }, { label: "Example 2", dataSourceId: "def" }]);
+    const s = templateSources("Greg's tree [agent → buyers]:collection://abc, def");
+    expect(s[0].relationship).toBe("agent → home buyers & sellers");
+    expect(s.slice(1)).toMatchObject([{ label: "Greg's tree", relationship: "agent → buyers", dataSourceId: "abc", isSeed: false }, { label: "Example 2", relationship: "", dataSourceId: "def" }]);
   });
   it("outline puts parents before children with depth", () => {
     const o = outline([{ id: "c", name: "child", parentId: "p" }, { id: "p", name: "parent" }, { id: "z", name: "orphan", parentId: "gone" }]);
@@ -65,5 +66,14 @@ describe("Tree ready", () => {
     expect(await markTreeReady(c.accounts, c.briefs, "syntellic", tree, "call1")).toEqual({ ok: true, action: "ready", situations: 2 });
     expect(await markTreeReady(c.accounts, c.briefs, "syntellic", tree, "call1")).toMatchObject({ ok: true, action: "already_ready" });
     expect(c.writes).toEqual(["brief", "account"]);
+  });
+});
+
+describe("relationship (rev 4 B1)", () => {
+  it("needs both sides", () => {
+    expect(validateRelationship({ speaker: "Syntellic", audience: " " })).toMatch(/whom/);
+    expect(validateRelationship(null)).toMatch(/whom/);
+    expect(validateRelationship({ speaker: "Syntellic, a marketing agency", audience: "real estate agents" })).toBeNull();
+    expect(relationshipLine({ speaker: " Syntellic ", audience: "agents" })).toBe("Syntellic → agents");
   });
 });
