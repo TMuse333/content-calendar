@@ -97,3 +97,16 @@ describe("your edits", () => {
     expect(editItems(items, "v2", { nodeId: "" as never })[1].nodeId).toBeNull();
   });
 });
+
+// ---- study first (Thomas 2026-12-16) ----
+import { estimate, parseStudyInput } from "@/lib/schedule/study";
+describe("study first", () => {
+  it("sorts links into posts and creators", () => {
+    const s = parseStudyInput("@GaryVee https://www.instagram.com/reel/ABC123/ https://instagram.com/chris.yournetworkrealtor/\nhttps://www.tiktok.com/@x/video/1 @garyvee nonsense");
+    expect(s.handles).toEqual(["garyvee", "chris.yournetworkrealtor"]);
+    expect(s.urls).toEqual(["https://www.instagram.com/reel/ABC123/", "https://www.tiktok.com/@x/video/1"]);
+  });
+  it("estimates the cost before anything starts", () => {
+    expect(estimate({ urls: ["a", "b"], handles: ["c"] }, 3)).toEqual({ teardowns: 5, low: 0.5, high: 0.8 });
+  });
+});

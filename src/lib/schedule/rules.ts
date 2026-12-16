@@ -36,6 +36,8 @@ export interface Reference {
   title: string;
   matched: string[];
   whyItWorks?: string;
+  /** from analyze: strong = shown to clients as proof; weak = operator only */
+  strength?: "strong" | "weak";
 }
 
 export interface TreeNodeLite {

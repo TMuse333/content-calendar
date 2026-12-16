@@ -15,6 +15,7 @@ import { checkSchedule } from "@/lib/schedule/rules";
 import { claudeDrafter, defaultCount, draftSchedule, notionProps, type ScheduleFacts } from "@/lib/schedule/draft";
 import { attachReferences, fetchReferences } from "@/lib/schedule/references";
 import { editItems, latestSchedule, saveSchedule, scheduleId, type ScheduleDoc } from "@/lib/schedule/store";
+import { addStudies, estimate, getStudies, parseStudyInput, startStudy, studyStatus } from "@/lib/schedule/study";
 import { lineageFor } from "@/lib/handoff/activation";
 import { sendNotification } from "@/lib/notify";
 
@@ -33,6 +34,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const config = notionConfigOf(account);
   const tree = config ? (await getTree(config, getNotionClient()).catch(() => [])).filter((n) => n.status !== "Dropped").map((n) => ({ id: n.id, name: n.name, level: n.level })) : [];
   return NextResponse.json({
+    studies: await studyStatus(await getStudies(db, id)),
     tree,
     schedule: await latestSchedule(db, id),
     relationship: account.relationship ?? null,
@@ -50,6 +52,19 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   const config = notionConfigOf(account);
   const body = (await req.json().catch(() => ({}))) as { action?: string; start?: string; end?: string; count?: number; key?: string; patch?: Record<string, unknown>; remove?: boolean };
   const notion = getNotionClient();
+
+  // STUDY FIRST: posts / creators analyze should study before references are searched
+  if (body.action === "study") {
+    const b = body as { text?: string; topN?: number; confirm?: boolean };
+    const inp = parseStudyInput(String(b.text ?? ""));
+    const topN = Math.min(Math.max(Number(b.topN) || 3, 1), 5);
+    const est = estimate(inp, topN);
+    if (est.teardowns === 0) return NextResponse.json({ error: "Paste post links or @creators" }, { status: 400 });
+    if (!b.confirm) return NextResponse.json({ ok: true, preview: { ...inp, topN, ...est } });
+    const r = await startStudy(inp, topN);
+    await addStudies(db, id, r.entries);
+    return NextResponse.json({ ok: true, started: r.entries.length, errors: r.errors, studies: await studyStatus(await getStudies(db, id)) });
+  }
 
   try {
     if (body.action === "draft") {

@@ -23,6 +23,10 @@ export default function SchedulePage() {
   const [rel, setRel] = useState<{ speaker: string; audience: string } | null>(null);
   const [vpm, setVpm] = useState<number | null>(null);
   const [tree, setTree] = useState<{ id: string; name: string; level: string }[]>([]);
+  const [studies, setStudies] = useState<{ kind: string; target: string; stage: string; done: boolean }[]>([]);
+  const [studyText, setStudyText] = useState("");
+  const [topN, setTopN] = useState(3);
+  const [preview, setPreview] = useState<{ urls: string[]; handles: string[]; topN: number; teardowns: number; low: number; high: number } | null>(null);
   const [start, setStart] = useState(iso(new Date(Date.now() + 2 * 86400000)));
   const [end, setEnd] = useState(iso(new Date(Date.now() + 11 * 86400000)));
   const [count, setCount] = useState("");
@@ -35,7 +39,7 @@ export default function SchedulePage() {
     const res = await fetch(`/api/accounts/${id}/schedule`, { headers: { "x-publish-secret": secret }, cache: "no-store" });
     const json = await res.json();
     if (!res.ok) { setMsg(`✗ ${json.error}`); return; }
-    setDoc(json.schedule); setRel(json.relationship); setVpm(json.videosPerMonth); setTree(json.tree ?? []);
+    setDoc(json.schedule); setRel(json.relationship); setVpm(json.videosPerMonth); setTree(json.tree ?? []); setStudies(json.studies ?? []);
     if (json.schedule) { setStart(json.schedule.window.start); setEnd(json.schedule.window.end); }
   }, [id, secret]);
   useEffect(() => { load(); }, [load]);
@@ -50,11 +54,45 @@ export default function SchedulePage() {
     setMsg(action === "approve" ? "✓ approved: the videos are in the client's Notion Posts as Ideas" : action === "draft" ? `✓ drafted${json.schedule.attempts === 2 ? " (redrafted once to fix rule errors)" : ""}` : "✓ saved");
   }
 
+  async function study(confirm: boolean) {
+    setBusy("study"); setMsg(null);
+    const res = await fetch(`/api/accounts/${id}/schedule`, { method: "POST", headers: { "content-type": "application/json", "x-publish-secret": secret }, body: JSON.stringify({ action: "study", text: studyText, topN, confirm }) });
+    const json = await res.json();
+    setBusy(null);
+    if (!res.ok) { setMsg(`✗ ${json.error}`); return; }
+    if (!confirm) { setPreview(json.preview); return; }
+    setPreview(null); setStudyText(""); setStudies(json.studies ?? []);
+    setMsg(`✓ started ${json.started} stud${json.started === 1 ? "y" : "ies"}${json.errors?.length ? ` · ${json.errors.join("; ")}` : ""}. Press References when they're done.`);
+  }
+
   if (!secret) return <div className="min-h-screen bg-zinc-950 text-zinc-300 p-8">Open the Calls or Init tab once to enter the publish secret, then come back.</div>;
   const draft = doc?.status === "draft";
   const errors = doc?.check.violations.filter((v) => v.severity === "error") ?? [];
   const warnings = doc?.check.violations.filter((v) => v.severity === "warning") ?? [];
   const flagsFor = (k: string) => errors.filter((v) => v.key === k);
+
+  function StudyPanel() {
+    return (
+      <div className="rounded-lg border border-zinc-800 bg-zinc-900 p-3 text-sm space-y-2">
+        <b>Study first (optional)</b>
+        <p className="text-xs text-zinc-400">Anything new you want as a reference? Paste post links (each gets a teardown) and/or @creators (scanned free, then their top outliers torn down). References search the library after these finish.</p>
+        <textarea id="study-text" value={studyText} onChange={(e) => { setStudyText(e.target.value); setPreview(null); }} rows={3} placeholder={"https://www.instagram.com/reel/…\n@somecreator"} className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1 text-xs" />
+        <div className="flex items-center gap-2 text-xs">
+          <label htmlFor="topn" className="text-zinc-400">top outliers per creator</label>
+          <select id="topn" value={topN} onChange={(e) => { setTopN(Number(e.target.value)); setPreview(null); }} className="bg-zinc-950 border border-zinc-700 rounded px-1 py-0.5">{[1, 2, 3, 4, 5].map((n) => <option key={n}>{n}</option>)}</select>
+          {!preview ? (
+            <button disabled={busy !== null || !studyText.trim()} onClick={() => study(false)} className="ml-auto px-2 py-1 rounded border border-zinc-700 disabled:opacity-40">Estimate</button>
+          ) : (
+            <button disabled={busy !== null} onClick={() => study(true)} className="ml-auto px-2 py-1 rounded bg-cyan-700 hover:bg-cyan-600">Start · ${preview.low}–{preview.high}</button>
+          )}
+        </div>
+        {preview && <p className="text-xs text-zinc-300">{preview.urls.length} post{preview.urls.length === 1 ? "" : "s"} + {preview.handles.length} creator{preview.handles.length === 1 ? "" : "s"} × {preview.topN} = {preview.teardowns} teardowns, about ${preview.low}–{preview.high}.</p>}
+        {studies.length > 0 && (
+          <ul className="text-xs space-y-0.5">{studies.slice(-8).map((s, i) => <li key={i} className={s.done ? "text-emerald-400" : "text-zinc-300"}>{s.kind === "creator" ? s.target : s.target.replace(/^https?:\/\/(www\.)?/, "").slice(0, 40)} · {s.stage}</li>)}</ul>
+        )}
+      </div>
+    );
+  }
 
   function Item({ it }: { it: ScheduleItem }) {
     const flags = flagsFor(it.key);
@@ -88,7 +126,7 @@ export default function SchedulePage() {
         <div className="text-xs">
           <span className="text-zinc-500">Who has done this: </span>
           {it.references?.length ? it.references.map((r) => (
-            <a key={r.analysisId} href={r.url} target="_blank" rel="noreferrer" className="mr-3 text-cyan-400 hover:underline">@{r.creator}{r.outlierScore != null ? ` ×${r.outlierScore}` : ""} <span className="text-zinc-500">({r.matched.slice(0, 3).join(", ")})</span></a>
+            <a key={r.analysisId} href={r.url} target="_blank" rel="noreferrer" className={`mr-3 hover:underline ${r.strength === "strong" ? "text-cyan-400" : "text-zinc-500"}`}>@{r.creator}{r.outlierScore != null ? ` ×${r.outlierScore}` : ""} <span className="text-zinc-500">({r.strength === "strong" ? "" : "weak · "}{r.matched.slice(0, 3).join(", ")})</span></a>
           )) : <span className="text-zinc-500">no reference in the library yet</span>}
         </div>
         {flags.map((f, i) => <div key={i} className="text-xs text-red-300 flex items-center gap-1"><AlertTriangle className="w-3.5 h-3.5" /> {f.rule}: {f.message}</div>)}
@@ -115,7 +153,7 @@ export default function SchedulePage() {
         </div>
       </div>
       {!doc ? (
-        <p className="p-6 text-sm text-zinc-400">No schedule yet. Pick a window (and a count, or leave it on auto from the deal) and press Draft. It costs one Claude call, plus a second if the first draft breaks a rule.</p>
+        <div className="p-6 grid gap-4 lg:grid-cols-[1fr_300px]"><p className="text-sm text-zinc-400">No schedule yet. Pick a window (and a count, or leave it on auto from the deal) and press Draft. It costs one Claude call, plus a second if the first draft breaks a rule.</p><StudyPanel /></div>
       ) : (
         <div className="p-6 grid gap-6 lg:grid-cols-[1fr_300px]">
           <section className="space-y-3">
@@ -123,6 +161,7 @@ export default function SchedulePage() {
             {doc.items.map((it) => <Item key={it.key + it.date + it.title} it={it} />)}
           </section>
           <aside className="space-y-3">
+            <StudyPanel />
             <div className={`rounded-lg border p-3 text-sm ${errors.length ? "border-red-700" : "border-emerald-800"}`}>
               <b>{errors.length ? `${errors.length} rule error${errors.length === 1 ? "" : "s"}: approval blocked` : "Your rules: all pass"}</b>
               {errors.filter((e) => !e.key).map((e, i) => <div key={i} className="text-xs text-red-300 mt-1">{e.rule}: {e.message}</div>)}
