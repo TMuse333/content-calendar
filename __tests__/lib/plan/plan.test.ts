@@ -11,6 +11,7 @@ const notionPost = (id: string, date: string, extra: Record<string, unknown> = {
     Node: { relation: [{ id: "n1" }] },
     "Question answered": { rich_text: [{ plain_text: "Why no calls?" }] },
     "Success metric": { select: { name: "DMs" } },
+    Level: { select: { name: "L6 Situations" } },
     // internal fields that must never reach a plan:
     "Belief before": { rich_text: [{ plain_text: "SECRET-BELIEF" }] },
     "Human nature (lever)": { select: { name: "SECRET-LEVER" } },
@@ -91,5 +92,19 @@ describe("client side", () => {
     expect(r.justApproved).toBe(true);
     expect(r.plan.status).toBe("approved");
     expect(react(r.plan, "p2", "up", undefined).justApproved).toBe(false);
+  });
+});
+
+describe("the deliverable (rev 4 B5)", () => {
+  it("plain-word level + only strong references reach the plan", () => {
+    const refs = new Map([["p1", [
+      { creator: "strongone", url: "https://x/1", outlierScore: 18, strength: "strong" },
+      { creator: "weakone", url: "https://x/2", outlierScore: 40, strength: "weak" },
+    ]]]);
+    const s = planSkeleton(inputs(), null, refs);
+    expect(s.posts[0].levelLabel).toBe("Your exact situation");
+    expect(s.posts[0].references).toEqual([{ creator: "strongone", url: "https://x/1", outlierScore: 18 }]);
+    expect(s.posts[1].references).toEqual([]);
+    expect(Object.keys(clientView({ ...s, status: "shared" }).posts[0])).toContain("references");
   });
 });

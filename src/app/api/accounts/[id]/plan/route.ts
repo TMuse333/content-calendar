@@ -9,7 +9,8 @@ import { NextResponse } from "next/server";
 import { getNotionClient } from "@/lib/notion/client";
 import { getTree } from "@/lib/notion/tree";
 import { fetchBaseline, loadAccount, notionConfigOf, operatorRefusal } from "@/lib/init/server";
-import { applyEdit, draftWords, mergeWords, planSkeleton, readMonthPosts, shareCheck, type PlanEdit } from "@/lib/plan/plan";
+import { applyEdit, draftWords, mergeWords, planSkeleton, readMonthPosts, shareCheck, type PlanEdit, type ReferencesByPost } from "@/lib/plan/plan";
+import type { ScheduleDoc } from "@/lib/schedule/store";
 import { getPlan, mirrorProgress, savePlan } from "@/lib/plan/store";
 import { lineageFor } from "@/lib/handoff/activation";
 import { sendNotification } from "@/lib/notify";
@@ -61,8 +62,14 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
         tree,
         baseline: baseline.baseline as never,
         intake: (review?.review as { summary?: string } | undefined) ?? null,
+        relationship: (account.relationship as { speaker: string; audience: string } | undefined) ?? null,
       };
-      const skeleton = planSkeleton(inputs, prev);
+      // who has done this: references travel from the approved schedule items onto their Notion posts
+      const refs: ReferencesByPost = new Map();
+      for (const sch of await db.collection<ScheduleDoc>("schedules").find({ accountId: id, status: "approved" }).toArray()) {
+        for (const it of sch.items) if (it.notionPageId && it.references?.length) refs.set(it.notionPageId, it.references);
+      }
+      const skeleton = planSkeleton(inputs, prev, refs);
       const plan = mergeWords(skeleton, await draftWords(skeleton, inputs));
       await savePlan(db, plan, prev);
       return NextResponse.json({ ok: true, plan });

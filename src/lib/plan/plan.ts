@@ -30,6 +30,8 @@ export interface PlanPost {
   forNode?: { id: string; name: string };
   question?: string;     // "Question answered": the viewer's question
   job: Job;
+  levelLabel?: string;   // what the video does, in plain words (from its entropy level)
+  references?: { creator: string; url: string; outlierScore: number | null }[]; // who has done this (strong only)
   why: string;           // drafted, then edited by Thomas
   sources: string[];     // what the why line rests on
   reaction?: { value: "up" | "change"; comment?: string; at: string };
@@ -55,7 +57,13 @@ export interface PlanDoc {
 }
 
 /** Exactly what the client may see. Anything not listed here never leaves strategy. */
-export const CLIENT_POST_FIELDS = ["id", "date", "type", "format", "title", "forNode", "question", "job", "why", "reaction"] as const;
+export const CLIENT_POST_FIELDS = ["id", "date", "type", "format", "title", "forNode", "question", "job", "levelLabel", "references", "why", "reaction"] as const;
+
+/** The entropy levels as a client reads them (no jargon). */
+export const LEVEL_PLAIN: Record<string, string> = {
+  L1: "Who we are", L2: "What we offer", L3: "How it works", L4: "Proof it works", L5: "What we know", L6: "Your exact situation", L7: "Who we are as people",
+};
+const levelCode = (notionLevel?: string) => notionLevel?.match(/^L[1-7]/)?.[0];
 export function clientView(p: PlanDoc) {
   return {
     month: p.month,
@@ -142,10 +150,14 @@ export interface DraftInputs {
   tree: { id: string; name: string; level: string; parentId?: string; why?: string }[];
   baseline?: { days: number; account: { followers: number }; summary: { posts: number; medianReach: number } } | null;
   intake?: { summary?: string; situationsHeard?: { situation: string; source: string }[] } | null;
+  relationship?: { speaker: string; audience: string } | null;
 }
 
+/** Strong references per Notion post id, from approved schedules (B4 → B5). Weak ones never reach the client. */
+export type ReferencesByPost = Map<string, { creator: string; url: string; outlierScore: number | null; strength?: string }[]>;
+
 /** The facts half of the plan — no model involved (pure, tested). */
-export function planSkeleton(inp: DraftInputs, prev?: PlanDoc | null): PlanDoc {
+export function planSkeleton(inp: DraftInputs, prev?: PlanDoc | null, refs: ReferencesByPost = new Map()): PlanDoc {
   const nodes = new Map(inp.tree.map((n) => [n.id, n]));
   const reach = inp.posts.filter((p) => jobOf(p.successMetric) === "reach").length;
   const convert = inp.posts.filter((p) => jobOf(p.successMetric) === "convert").length;
@@ -174,6 +186,8 @@ export function planSkeleton(inp: DraftInputs, prev?: PlanDoc | null): PlanDoc {
         forNode: n ? { id: n.id, name: n.name } : undefined,
         question: p.question,
         job: jobOf(p.successMetric),
+        levelLabel: LEVEL_PLAIN[levelCode(p.level) ?? ""],
+        references: (refs.get(p.id) ?? []).filter((r) => r.strength === "strong").slice(0, 3).map((r) => ({ creator: r.creator, url: r.url, outlierScore: r.outlierScore })),
         why: "",
         sources: [],
       };
@@ -202,6 +216,8 @@ export const WORDS_SCHEMA = {
 
 const WORDS_PROMPT = `You write the words of a client-facing content plan for a Waterline client: "here's what we're posting this month and why". The reader is the client (a business owner, not a marketer). Warm, plain, specific. No jargon (no "funnel", "entropy", "L5", "decision stage"), no hype.
 
+The plan speaks to the client about THEIR audience (whoToWhom: speaker → audience).
+
 You get facts only: the client's situation tree (written by their strategist), the month's planned posts with their fields, the baseline numbers, and what the intake review heard. Use ONLY these facts. Never invent results, numbers, quotes, audiences or promises.
 
 Write:
@@ -225,6 +241,7 @@ export async function draftWords(
 ): Promise<WordsResult> {
   const facts = {
     client: inp.accountName,
+    whoToWhom: inp.relationship ? `${inp.relationship.speaker} → ${inp.relationship.audience}` : null,
     month: inp.month,
     tree: inp.tree.filter((n) => n.level !== "Structure").map((n) => ({ name: n.name, why: n.why })),
     posts: skeleton.posts.map((p) => ({ id: p.id, date: p.date, type: p.type, title: p.title, forNode: p.forNode?.name, question: p.question, job: p.job })),

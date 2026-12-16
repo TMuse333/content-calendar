@@ -10,7 +10,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import { CheckCircle2, Circle, Loader2, ThumbsUp, PencilLine, Camera } from "lucide-react";
 
-interface PlanPostView { id: string; date: string; type: string; format?: string; title: string; forNode?: { name: string }; question?: string; job: "reach" | "convert" | "unset"; why: string; reaction?: { value: "up" | "change"; comment?: string } }
+interface PlanPostView { id: string; date: string; type: string; format?: string; title: string; forNode?: { name: string }; question?: string; job: "reach" | "convert" | "unset"; levelLabel?: string; references?: { creator: string; url: string; outlierScore: number | null }[]; why: string; reaction?: { value: "up" | "change"; comment?: string } }
 interface PlanView { month: string; status: "shared" | "approved"; strategy: { who: string; starting: string; heard: string; judged: string }; posts: PlanPostView[]; approved: number; total: number }
 interface Home {
   name: string;
@@ -135,7 +135,7 @@ export default function WaterlineHome() {
         {plan && (
           <section className="space-y-4">
             <div>
-              <h2 className="text-xl font-semibold">Your {monthName(plan.month)} plan</h2>
+              <h2 className="text-xl font-semibold">Your content strategy and why · {monthName(plan.month)}</h2>
               <p className="text-sm text-slate-400">{plan.approved} of {plan.total} approved{plan.status === "approved" ? " · approved ✓" : ""}</p>
             </div>
             <div className="rounded-xl border border-[#1f4256] bg-[#102838] p-4 space-y-3 text-sm">
@@ -151,10 +151,18 @@ export default function WaterlineHome() {
                     <span className="text-[#4fb3d9] font-medium">{day(p.date)}</span>
                     <span className="text-xs text-slate-400">{p.format ?? p.type}</span>
                     {JOB[p.job] && <span className="text-xs text-slate-400">· {JOB[p.job]}</span>}
+                    {p.levelLabel && <span className="text-xs text-slate-400">· {p.levelLabel}</span>}
                   </div>
                   <div className="font-medium">{p.title}</div>
                   {p.forNode && <div className="text-sm text-slate-300"><span className="text-slate-400">For: </span>{p.forNode.name}</div>}
                   {p.why && <div className="text-sm text-slate-300"><span className="text-slate-400">Why: </span>{p.why}</div>}
+                  {p.question && <div className="text-sm text-slate-300"><span className="text-slate-400">The question it answers: </span>{p.question}</div>}
+                  {(p.references?.length ?? 0) > 0 && (
+                    <div className="text-sm text-slate-300">
+                      <span className="text-slate-400">Who has done this: </span>
+                      {p.references!.map((r) => <a key={r.url} href={r.url} target="_blank" rel="noreferrer" className="mr-3 text-[#4fb3d9] hover:underline">@{r.creator}{r.outlierScore != null ? ` (${r.outlierScore}× their usual)` : ""}</a>)}
+                    </div>
+                  )}
                   {p.reaction ? (
                     <div className="text-sm">{p.reaction.value === "up" ? <span className="text-emerald-400">👍 Approved</span> : <span className="text-amber-300">✏ You asked: {p.reaction.comment}</span>}</div>
                   ) : changing === p.id ? (

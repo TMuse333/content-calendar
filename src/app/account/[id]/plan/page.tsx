@@ -65,7 +65,7 @@ export default function PlanPage() {
   return (
     <div className="min-h-screen bg-zinc-950 text-zinc-100">
       <div className="border-b border-zinc-800 px-6 py-4 flex flex-wrap items-center gap-3">
-        <h1 className="text-lg font-semibold">The plan · {id}</h1>
+        <h1 className="text-lg font-semibold">Your content strategy and why · {id}</h1>
         <input id="month" type="month" value={month} onChange={(e) => setMonth(e.target.value)} className="bg-zinc-900 border border-zinc-700 rounded px-2 py-1 text-sm" />
         {plan && <span className="text-xs text-zinc-400">v{plan.version} · {plan.status}{plan.status !== "draft" ? ` · ${plan.posts.filter((p) => p.reaction?.value === "up").length}/${plan.posts.length} approved` : ""}</span>}
         <div className="ml-auto flex items-center gap-2 text-sm">
@@ -93,7 +93,8 @@ export default function PlanPage() {
             {plan.posts.map((p) => (
               <div key={p.id} className="rounded-lg border border-zinc-800 bg-zinc-900 p-3 space-y-1.5">
                 <div className="text-sm"><span className="text-cyan-400">{p.date}</span> · {p.format ?? p.type} · <b>{p.title}</b> <span className="text-xs text-zinc-500">job: {p.job}</span></div>
-                <div className="text-xs text-zinc-400">for: {p.forNode?.name ?? "— (no tree node on this post)"}{p.question ? ` · answers: ${p.question}` : ""}</div>
+                <div className="text-xs text-zinc-400">for: {p.forNode?.name ?? "— (no tree node on this post)"}{p.question ? ` · answers: ${p.question}` : ""}{p.levelLabel ? ` · ${p.levelLabel}` : ""}</div>
+                {(p.references?.length ?? 0) > 0 && <div className="text-xs text-cyan-400">who has done this: {p.references!.map((r) => `@${r.creator}${r.outlierScore != null ? ` ×${r.outlierScore}` : ""}`).join(" · ")}</div>}
                 <textarea id={`why-${p.id}`} disabled={!draft} defaultValue={p.why} rows={2}
                   onBlur={(e) => draft && e.target.value !== p.why && act("edit", { edit: { posts: [{ id: p.id, why: e.target.value }] } })}
                   className="w-full bg-zinc-950 border border-zinc-700 rounded px-2 py-1.5 text-sm disabled:opacity-70" placeholder="Why this post is in the plan" />

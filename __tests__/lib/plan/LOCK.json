@@ -1,0 +1,9 @@
+{
+  "lockedAt": "2026-12-16",
+  "files": {
+    "__tests__/lib/plan/plan.test.ts": "de337b9eebc0feb2da619429c2f5d37c3c3858e7c570a1ac2a8e403e5dd24f2d"
+  },
+  "dirs": [
+    "__tests__/lib/plan"
+  ]
+}
