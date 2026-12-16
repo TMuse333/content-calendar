@@ -1,7 +1,7 @@
 /**
  * POST /api/c/[token]/react { month, postId, value: "up"|"change", comment? } — the client's
  * answer on one planned post. A change request lands as a comment on that Notion post.
- * When every post is 👍 the plan is approved (emits plan.approved).
+ * When every post is 👍 the plan is approved (emits plan.client_approved).
  */
 import { NextResponse } from "next/server";
 import { accountByToken } from "@/lib/plan/home";
@@ -29,7 +29,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
     await mirrorProgress(found.db, r.plan);
     if (body.value === "change") await commentOnPost(body.postId, `Client asked for a change (${body.month} plan): ${body.comment}`);
     if (r.justApproved) {
-      await sendNotification({ accountId: id, event: "plan.approved", visibility: "internal", data: { month: body.month, posts: r.plan.posts.length }, lineage: lineageFor(id), idempotencyKey: `plan.approved:${plan.id}` });
+      await sendNotification({ accountId: id, event: "plan.client_approved", visibility: "internal", data: { month: body.month, posts: r.plan.posts.length }, lineage: lineageFor(id), idempotencyKey: `plan.client_approved:${plan.id}` });
     }
     return NextResponse.json({ ok: true, approved: r.plan.posts.filter((p) => p.reaction?.value === "up").length, total: r.plan.posts.length, status: r.plan.status });
   } catch (err) {

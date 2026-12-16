@@ -3,7 +3,7 @@
  * (last 30 days of posts × per-post metrics + account totals). publish reads the
  * Instagram login itself (CP3: publish owns logins); strategy never sends a token.
  * Body: { dryRun?, force?, days? (7–365, default 30) }. Caller: purser (the activation page's "Pull baseline").
- * publish emits baseline.captured.
+ * publish emits baseline.ready.
  */
 import { requestBaseline, type PublishCall } from "@/lib/handoff/activation";
 import { publishBase } from "@/lib/publish/writeback";

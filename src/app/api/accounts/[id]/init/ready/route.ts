@@ -1,6 +1,6 @@
 /**
  * POST /api/accounts/[id]/init/ready — "Tree ready" (Activation A7, operator only).
- * Saves the init brief (strategy.init_briefs) and emits strategy.initialized. Body: { intakeCallId? }.
+ * Saves the init brief (strategy.init_briefs) and emits tree.seeded. Body: { intakeCallId? }.
  */
 import { NextResponse } from "next/server";
 import { getNotionClient } from "@/lib/notion/client";
@@ -33,12 +33,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
   if (r.action === "ready") {
     await sendNotification({
       accountId: id,
-      event: "strategy.initialized",
+      event: "tree.seeded",
       visibility: "internal",
       data: { situations: r.situations, intakeCallId: body.intakeCallId ?? null },
       // projectId only: notify groups by callId first, which would pull this out of the activation chain
       lineage: lineageFor(id),
-      idempotencyKey: `strategy.initialized:${id}`,
+      idempotencyKey: `tree.seeded:${id}`,
     });
   }
   return NextResponse.json(r);
