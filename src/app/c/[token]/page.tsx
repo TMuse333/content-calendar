@@ -18,6 +18,7 @@ interface Home {
   term: { start: string; end: string } | null;
   steps: { signed: boolean; card: boolean; instagram: { done: boolean; username: string | null }; meeting: boolean; planApproved: boolean };
   connectUrl: string;
+  connectFacebookUrl?: string;
   references: { url: string }[];
   plans: PlanView[];
 }
@@ -113,6 +114,11 @@ export default function WaterlineHome() {
               <div className="space-y-2">
                 <div>Connect your Instagram (2 minutes), so we can see where you&apos;re starting from.</div>
                 <a href={home.connectUrl} className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#4fb3d9] text-[#06202d] font-medium text-sm"><Camera className="w-4 h-4" /> Connect Instagram</a>
+                {home.connectFacebookUrl && (
+                  <div className="text-xs text-slate-400">
+                    Instagram linked to a Facebook Page? <a href={home.connectFacebookUrl} className="underline">Use Facebook login instead</a>
+                  </div>
+                )}
               </div>
             )}
           </Step>

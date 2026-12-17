@@ -9,7 +9,6 @@ import {
   AlertCircle,
   Camera,
   Link2,
-  Zap,
   Send,
 } from "lucide-react";
 
@@ -237,71 +236,25 @@ export default function OnboardPage() {
             </div>
 
             <div className="p-5 space-y-4">
-              {/* Quick Prerequisites */}
+              {/* Instagram Login: only a professional account is needed */}
               <div className="space-y-3 text-sm">
-                <div className="flex items-start gap-3 p-3 bg-slate-800/50 rounded-lg">
-                  <Link2 className="w-5 h-5 text-blue-400 flex-shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-white font-medium">1. Create a Facebook Page</p>
-                    <p className="text-slate-400 mb-2">
-                      This is different from your personal Facebook profile. A Page represents your business.
-                    </p>
-                    <a
-                      href="https://www.facebook.com/pages/create"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-blue-400 hover:text-blue-300 underline"
-                    >
-                      Create a Facebook Page →
-                    </a>
-                  </div>
-                </div>
                 <div className="flex items-start gap-3 p-3 bg-slate-800/50 rounded-lg">
                   <Camera className="w-5 h-5 text-pink-400 flex-shrink-0 mt-0.5" />
                   <div>
-                    <p className="text-white font-medium">2. Switch to Professional Account</p>
+                    <p className="text-white font-medium">Your Instagram is a professional account</p>
                     <p className="text-slate-400 mb-2">
-                      In Instagram app: Profile → Menu (☰) → Settings → Account → Switch to Professional Account → Choose &quot;Business&quot;
+                      In Instagram: Profile → Menu (☰) → Settings → Account type and tools → Switch to professional account (Creator or Business).
                     </p>
-                    <a
-                      href="https://help.instagram.com/502981923235522"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-pink-400 hover:text-pink-300 underline"
-                    >
+                    <a href="https://help.instagram.com/502981923235522" target="_blank" rel="noopener noreferrer" className="text-pink-400 hover:text-pink-300 underline">
                       Instagram guide →
                     </a>
                   </div>
                 </div>
-                <div className="flex items-start gap-3 p-3 bg-slate-800/50 rounded-lg">
-                  <Zap className="w-5 h-5 text-purple-400 flex-shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-white font-medium">3. Connect Instagram to Facebook Page</p>
-                    <p className="text-slate-400 mb-2">
-                      In Instagram app: Profile → Edit Profile → Page → Connect or Create. Select the Facebook Page from step 1.
-                    </p>
-                    <a
-                      href="https://help.instagram.com/570895513091465"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-purple-400 hover:text-purple-300 underline"
-                    >
-                      Connection guide →
-                    </a>
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-amber-500/10 border border-amber-500/30 rounded-lg p-4 text-sm">
-                <p className="text-amber-400 font-medium mb-1">Already have these set up?</p>
-                <p className="text-slate-400">
-                  Great! Just click the button below. You&apos;ll log into Facebook and grant access to your Instagram Business account.
-                </p>
               </div>
 
               <div className="flex items-center gap-3">
                 <a
-                  href={`/api/auth/instagram/connect?accountId=${accountId}&source=onboard`}
+                  href={`/api/auth/instagram-login/connect?accountId=${accountId}&source=onboard`}
                   className="inline-flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-pink-500 to-purple-600 hover:from-pink-400 hover:to-purple-500 text-white font-medium rounded-lg transition-all"
                 >
                   <Camera className="w-5 h-5" />
@@ -318,6 +271,20 @@ export default function OnboardPage() {
                   </button>
                 )}
               </div>
+
+              <details className="text-sm text-slate-400">
+                <summary className="cursor-pointer">Using a Facebook Page instead?</summary>
+                <div className="mt-3 space-y-2">
+                  <p>
+                    If your Instagram is linked to a Facebook Page and you&apos;d rather log in with Facebook: make sure the Page exists (
+                    <a href="https://www.facebook.com/pages/create" target="_blank" rel="noopener noreferrer" className="text-blue-400 underline">create one</a>) and is connected to your Instagram (
+                    <a href="https://help.instagram.com/570895513091465" target="_blank" rel="noopener noreferrer" className="text-blue-400 underline">guide</a>), then:
+                  </p>
+                  <a href={`/api/auth/instagram/connect?accountId=${accountId}&source=onboard`} className="inline-flex items-center gap-2 px-4 py-2 border border-slate-700 rounded-lg text-slate-300 hover:text-white">
+                    <Link2 className="w-4 h-4" /> Connect with Facebook
+                  </a>
+                </div>
+              </details>
             </div>
           </div>
         )}

@@ -37,7 +37,9 @@ export async function homePayload(db: Db, a: Record<string, unknown>, publicBase
       planApproved: plans.some((p) => p.status === "approved"),
     },
     // Meta's redirect URLs live on the public strategy app, so the connect always starts there.
-    connectUrl: `${publicBase.replace(/\/$/, "")}/api/auth/instagram/connect?accountId=${encodeURIComponent(id)}&source=onboard`,
+    // Instagram Login first (no Facebook Page needed); Facebook Login as the fallback.
+    connectUrl: `${publicBase.replace(/\/$/, "")}/api/auth/instagram-login/connect?accountId=${encodeURIComponent(id)}&source=onboard`,
+    connectFacebookUrl: `${publicBase.replace(/\/$/, "")}/api/auth/instagram/connect?accountId=${encodeURIComponent(id)}&source=onboard`,
     references: refs,
     plans,
   };
