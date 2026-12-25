@@ -134,7 +134,7 @@ export function validateDeal(d: unknown): string | null {
   return null;
 }
 
-async function linkedAccount(col: AccountsCol, id: string): Promise<Record<string, unknown> | DoorError> {
+export async function linkedAccount(col: AccountsCol, id: string): Promise<Record<string, unknown> | DoorError> {
   const bad = guardId(id);
   if (bad) return bad;
   const a = await col.findOne({ id });
@@ -143,7 +143,7 @@ async function linkedAccount(col: AccountsCol, id: string): Promise<Record<strin
   return a;
 }
 
-const isErr = (x: unknown): x is DoorError => (x as DoorError)?.ok === false;
+export const isErr = (x: unknown): x is DoorError => (x as DoorError)?.ok === false;
 
 export type DealResult = { ok: true; action: "set" | "unchanged"; hash: string } | DoorError;
 
