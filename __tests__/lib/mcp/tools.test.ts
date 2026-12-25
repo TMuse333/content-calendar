@@ -64,6 +64,22 @@ vi.mock("@/lib/notion/tree", async () => {
   const actual = await vi.importActual<typeof import("@/lib/notion/tree")>("@/lib/notion/tree");
   return { markPrimaryNiche: actual.markPrimaryNiche, getTree: vi.fn(async () => tree) };
 });
+const listItemsMock = vi.fn();
+const hasMongoTreeMock = vi.fn();
+vi.mock("@/lib/strategy-lists/store", () => ({
+  listItems: (...a: unknown[]) => listItemsMock(...a),
+  hasMongoTree: (...a: unknown[]) => hasMongoTreeMock(...a),
+}));
+const emptyLinks = { situationIds: [], questionIds: [], featureIds: [], actionIds: [] };
+const listItems = [
+  { id: "b1", accountId: "greg-caseley", kind: "situation", text: "Attention", status: "draft", level: "Branch", order: 1, links: emptyLinks },
+  { id: "s1", accountId: "greg-caseley", kind: "situation", text: "Scrolled past", status: "draft", level: "Situation", parentId: "b1", order: 2,
+    links: { ...emptyLinks, questionIds: ["q1"] } },
+  { id: "q1", accountId: "greg-caseley", kind: "question", code: "Q1", text: "Keep watching?", status: "draft", levels: ["L3"], order: 1,
+    links: { ...emptyLinks, situationIds: ["s1"], featureIds: ["f1"] } },
+  { id: "f1", accountId: "greg-caseley", kind: "feature", code: "F1", text: "Animations", status: "active", order: 1,
+    links: { ...emptyLinks, questionIds: ["q1"] } },
+];
 vi.mock("@/lib/notion/calls", () => ({ getCalls: vi.fn(async () => calls) }));
 
 import { registerReadTools } from "@/lib/mcp/tools";
@@ -84,11 +100,13 @@ async function call(name: string, args: Record<string, unknown> = {}) {
 beforeEach(() => {
   getAccountById.mockImplementation(async (id: string) => (id === "greg-caseley" ? account : null));
   notionGetPosts.mockImplementation(async () => notionPosts);
+  hasMongoTreeMock.mockImplementation(async () => false);
+  listItemsMock.mockImplementation(async (_id: string, kind?: string) => listItems.filter((i) => !kind || i.kind === kind));
 });
 
 describe("MCP read tools", () => {
-  it("registers exactly the five read-only tools", () => {
-    expect([...handlers.keys()].sort()).toEqual(["get_calls", "get_post_metrics", "get_tree", "get_upcoming", "list_accounts"]);
+  it("registers exactly the six read-only tools", () => {
+    expect([...handlers.keys()].sort()).toEqual(["get_calls", "get_post_metrics", "get_strategy_lists", "get_tree", "get_upcoming", "list_accounts"]);
   });
 
   it("list_accounts: slug, niche, IG username — no tokens", async () => {
@@ -124,6 +142,22 @@ describe("MCP read tools", () => {
     expect(data.silentNodes.map((n: { id: string }) => n.id)).toEqual(["away-kids", "winter"]);
   });
 
+  it("get_tree: reads the Mongo tree when the account has one (Notion untouched)", async () => {
+    hasMongoTreeMock.mockImplementation(async () => true);
+    const { data } = await call("get_tree", { accountId: "greg-caseley" });
+    expect(data.source).toBe("mongo");
+    expect(data.count).toBe(2);
+    expect(data.nodes.find((n: { id: string }) => n.id === "b1")).toMatchObject({ level: "Structure", childIds: ["s1"] });
+  });
+
+  it("get_strategy_lists: four lists with links, optional kind filter", async () => {
+    const { data } = await call("get_strategy_lists", { accountId: "greg-caseley" });
+    expect(Object.keys(data)).toEqual(["situation", "question", "feature", "action"]);
+    expect(data.question[0]).toMatchObject({ code: "Q1", levels: ["L3"], links: { featureIds: ["f1"], situationIds: ["s1"] } });
+    const only = await call("get_strategy_lists", { accountId: "greg-caseley", kind: "feature" });
+    expect(Object.keys(only.data)).toEqual(["feature"]);
+  });
+
   it("get_calls: counts only — no recording URL or transcript", async () => {
     const { data } = await call("get_calls", { accountId: "greg-caseley" });
     expect(data[0]).toEqual({ id: "c1", name: "Nov 5 story call", type: "Story", date: "2026-11-05",
@@ -136,7 +170,7 @@ describe("MCP read tools", () => {
     expect(data[0]).toMatchObject({ status: "Ready for review", postDate: "2026-11-20", slides: 6, hasCaption: true });
   });
 
-  it.each(["get_post_metrics", "get_tree", "get_calls", "get_upcoming"])("%s: unknown account is a clear error", async (name) => {
+  it.each(["get_post_metrics", "get_tree", "get_strategy_lists", "get_calls", "get_upcoming"])("%s: unknown account is a clear error", async (name) => {
     const { res, text } = await call(name, { accountId: "nobody", limit: 5 });
     expect(res.isError).toBe(true);
     expect(text).toMatch(/"nobody" not found/);

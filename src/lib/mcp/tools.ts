@@ -15,9 +15,11 @@ import type { McpServer } from "@modelcontextprotocol/server";
 import { getAccounts, getAccountById } from "@/lib/mongodb/accounts";
 import { getPosts as getIgPosts, getPostStats } from "@/lib/mongodb/posts";
 import { getPosts as getNotionPosts } from "@/lib/notion";
-import { getTree, markPrimaryNiche } from "@/lib/notion/tree";
 import { getCalls } from "@/lib/notion/calls";
 import type { NotionConfig } from "@/lib/notion/types";
+import { getAccountTree } from "@/lib/strategy-lists/tree";
+import { listItems } from "@/lib/strategy-lists/store";
+import { isListKind, LIST_KINDS } from "@/lib/strategy-lists/types";
 import {
   classifyPostKind,
   findSilentNodes,
@@ -146,14 +148,22 @@ export function registerReadTools(server: McpServer) {
     {
       title: "Get situation tree",
       description:
-        "The client's situation tree from Notion: every node with level, status (Untested/Testing/Working/Dropped), parent/child links, evidence counts, and the primary-niche flag. The tree is a forest — multiple roots. silentNodes lists testable nodes (not Structure, not Dropped) with no posts and no stories, primary-niche branch first. Use this for \"what's covered / what's still silent?\".",
+        "The client's situation tree (app-owned Mongo tree when the account has one, else Notion): every node with level, status (Untested/Testing/Working/Dropped), parent/child links, evidence counts, and the primary-niche flag. The tree is a forest — multiple roots. silentNodes lists testable nodes (not Structure, not Dropped) with no posts and no stories, primary-niche branch first. Use this for \"what's covered / what's still silent?\".",
       inputSchema: z.object({ accountId: accountIdArg }),
     },
     async ({ accountId }) => {
       try {
-        const { account, notion } = await requireAccount(accountId);
-        const nodes = markPrimaryNiche(await getTree(notion), account.primaryNiche);
+        const account = (await getAccountById(accountId)) as AnyAccount;
+        if (!account) throw new Error(`Account "${accountId}" not found — use list_accounts for valid ids`);
+        // Mongo tree when the account has one (app-owned), else Notion as before.
+        const { source, nodes } = await getAccountTree({
+          id: accountId,
+          notion: account.notion as NotionConfig | undefined,
+          primaryNiche: account.primaryNiche,
+        });
+        if (source === "none") throw new Error(`Account "${accountId}" has no tree (no Mongo tree items and no Notion config)`);
         return json({
+          source,
           count: nodes.length,
           primaryNiche: account.primaryNiche,
           silentNodes: findSilentNodes(nodes),
@@ -175,6 +185,46 @@ export function registerReadTools(server: McpServer) {
         });
       } catch (err) {
         return fail(err instanceof Error ? err.message : "Failed to read tree");
+      }
+    }
+  );
+
+  server.registerTool(
+    "get_strategy_lists",
+    {
+      title: "Get strategy lists",
+      description:
+        "The account's four linked strategy lists (app-owned): tree situations, questions (with entropy levels L1–L7), features (what the account offers, shown working in a video) and action steps (what a viewer can do today alone). Each item has id, code, text, status (draft/active) and links to items on the other lists by id. Optional kind filter: situation | question | feature | action. Read only.",
+      inputSchema: z.object({
+        accountId: accountIdArg,
+        kind: z.enum(["situation", "question", "feature", "action"]).optional(),
+      }),
+    },
+    async ({ accountId, kind }) => {
+      try {
+        const account = await getAccountById(accountId);
+        if (!account) throw new Error(`Account "${accountId}" not found — use list_accounts for valid ids`);
+        const items = await listItems(accountId, isListKind(kind) ? kind : undefined);
+        const strip = (i: (typeof items)[number]) => ({
+          id: i.id,
+          code: i.code,
+          text: i.text,
+          description: i.description,
+          status: i.status,
+          note: i.note,
+          levels: i.levels,
+          level: i.level,
+          parentId: i.parentId,
+          links: i.links,
+          results: i.results,
+        });
+        return json(
+          Object.fromEntries(
+            LIST_KINDS.filter((k) => !kind || k === kind).map((k) => [k, items.filter((i) => i.kind === k).map(strip)])
+          )
+        );
+      } catch (err) {
+        return fail(err instanceof Error ? err.message : "Failed to read strategy lists");
       }
     }
   );
