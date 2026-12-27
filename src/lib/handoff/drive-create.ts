@@ -2,7 +2,7 @@
  * A4 · DRIVE, AUTOMATIC — the client's folder in Syntellic/01-clients, same layout as the
  * syntellic-new-client skill:
  *
- *   <slug>/ _from-client/ _reports/ _archive-originals/ <YYYY-MM>/{carousels,graphics,videos,previews-watermarked}/
+ *   <slug>/ _contracts/ (signed copy) _from-client/ _reports/ _archive-originals/ <YYYY-MM>/{carousels,graphics,videos,previews-watermarked}/
  *
  * Credentials: ACTIVATION_DRIVE_SA_KEY only (base64 service-account JSON). It never falls back
  * to GOOGLE_SA_KEY, and it refuses the drive-bot key flagged as leaked on Nov 7 by its key id.
@@ -10,6 +10,7 @@
  * written only if the account has none ("kept" otherwise).
  */
 import { google, type drive_v3 } from "googleapis";
+import { Readable } from "node:stream";
 import type { AccountsCol, DoorError } from "./activation";
 import { isErr, linkedAccount } from "./activation";
 
@@ -18,7 +19,7 @@ export const REVOKED_KEY_IDS = new Set(["74ac00db160bd43bfbba2a660b7f34141e6043c
 export const DEFAULT_CLIENTS_FOLDER = "1rqfsokrfIEWgMh_HQkl8s9MOj0l2A3Ha"; // Syntellic/01-clients
 const FOLDER = "application/vnd.google-apps.folder";
 const MONTH_SUBFOLDERS = ["carousels", "graphics", "videos", "previews-watermarked"];
-const TOP_SUBFOLDERS = ["_from-client", "_reports", "_archive-originals"];
+const TOP_SUBFOLDERS = ["_contracts", "_from-client", "_reports", "_archive-originals"];
 
 /** Minimal Drive slice (tests can pass a fake). */
 export interface DriveLike {
@@ -64,22 +65,67 @@ async function ensureFolder(drive: DriveLike, parent: string, name: string): Pro
   return { id: made.data.id, created: true };
 }
 
-export type DriveCreateResult = { ok: true; action: "created" | "found" | "kept"; folderId: string; url: string; made: string[] } | DoorError;
+export interface SignedContract {
+  /** e.g. "signed-order-9001-test-fake-client.html" */
+  name: string;
+  /** The self-contained signed copy onboard builds from the snapshot taken at signing. */
+  html: string;
+}
+
+export type DriveCreateResult =
+  | { ok: true; action: "created" | "found" | "kept"; folderId: string; url: string; made: string[]; contract?: { url: string; action: "filed" | "exists" }; warnings: string[] }
+  | DoorError;
+
+/** Files the signed copy in <client>/_contracts/, once (a file with the same name is left as is). */
+async function fileContract(drive: DriveLike, rootId: string, c: SignedContract): Promise<{ url: string; action: "filed" | "exists" }> {
+  const folder = await ensureFolder(drive, rootId, "_contracts");
+  const found = await drive.files.list({
+    q: `'${q(folder.id)}' in parents and name = '${q(c.name)}' and trashed = false`,
+    fields: "files(id,name)",
+    supportsAllDrives: true,
+    includeItemsFromAllDrives: true,
+    pageSize: 1,
+  });
+  const hit = found.data.files?.find((f) => f.id);
+  if (hit?.id) return { url: `https://drive.google.com/file/d/${hit.id}/view`, action: "exists" };
+  const made = await drive.files.create({
+    requestBody: { name: c.name, parents: [folder.id], mimeType: "text/html" },
+    media: { mimeType: "text/html", body: Readable.from([c.html]) },
+    fields: "id",
+    supportsAllDrives: true,
+  });
+  return { url: `https://drive.google.com/file/d/${made.data.id}/view`, action: "filed" };
+}
 
 export async function createClientDrive(
   col: AccountsCol,
   setup: DriveSetup,
   id: string,
-  cfg: { parentId?: string; month: string },
+  cfg: { parentId?: string; month: string; contract?: SignedContract },
   now = new Date()
 ): Promise<DriveCreateResult> {
   const a = await linkedAccount(col, id);
   if (isErr(a)) return a;
+  const warnings: string[] = [];
+  // the contract copy is a bonus: if filing it fails, the folder still counts and setup goes on
+  const withContract = async (rootId: string) => {
+    if (!cfg.contract || !setup.ok) return undefined;
+    try {
+      const c = await fileContract(setup.drive, rootId, cfg.contract);
+      await col.updateOne({ id }, { $set: { "activation.contractUrl": c.url } });
+      return c;
+    } catch (err) {
+      warnings.push(`signed contract not filed in Drive: ${err instanceof Error ? err.message : String(err)}`);
+      return undefined;
+    }
+  };
   if (a.driveFolderId) {
     const f = String(a.driveFolderId);
-    return { ok: true, action: "kept", folderId: f, url: `https://drive.google.com/drive/folders/${f}`, made: [] };
+    const contract = await withContract(f);
+    return { ok: true, action: "kept", folderId: f, url: `https://drive.google.com/drive/folders/${f}`, made: [], contract, warnings };
   }
   if (!setup.ok) return { ok: false, status: 422, error: setup.error };
+  if (!/^\d{4}-\d{2}$/.test(cfg.month)) return { ok: false, status: 400, error: `month must be YYYY-MM (got "${cfg.month}")` };
   const drive = setup.drive;
   const parent = cfg.parentId || DEFAULT_CLIENTS_FOLDER;
   try {
@@ -94,7 +140,8 @@ export async function createClientDrive(
     if (fresh?.driveFolderId && fresh.driveFolderId !== root.id) {
       return { ok: false, status: 409, error: "a different Drive folder was set while this ran", detail: { strategy: fresh.driveFolderId, made: root.id } };
     }
-    return { ok: true, action: root.created ? "created" : "found", folderId: root.id, url: `https://drive.google.com/drive/folders/${root.id}`, made };
+    const contract = await withContract(root.id);
+    return { ok: true, action: root.created ? "created" : "found", folderId: root.id, url: `https://drive.google.com/drive/folders/${root.id}`, made, contract, warnings };
   } catch (err) {
     const status = (err as { code?: number })?.code;
     const msg =

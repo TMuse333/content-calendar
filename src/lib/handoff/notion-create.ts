@@ -29,6 +29,19 @@ type Prop = Record<string, any>;
 export const DEFAULT_TEMPLATE_ID = "40f08d8fd60281618141d97cfa0d32b3"; // Waterline — Client Template
 const CLAIM_STALE_MS = 10 * 60 * 1000;
 
+/**
+ * Template columns that link to GLOBAL databases. Notion's API hides a relation whose target the
+ * integration can't see, so a missing one is invisible in the template read: name them here and warn.
+ */
+export const EXPECTED_GLOBAL_LINKS: Record<string, { column: string; target: string }[]> = {
+  Tree: [{ column: "From seed", target: "Seed Tree" }],
+  Posts: [
+    { column: "Pattern", target: "Information Patterns" },
+    { column: "Question", target: "Questions" },
+  ],
+  Calls: [{ column: "Questions found", target: "Questions" }],
+};
+
 /** Text block types copied from the template page (shallow; children are not copied). */
 const TEXT_BLOCKS = new Set([
   "paragraph", "heading_1", "heading_2", "heading_3", "bulleted_list_item", "numbered_list_item",
@@ -53,7 +66,7 @@ export interface CloneResult {
 }
 
 export type NotionCreateResult =
-  | { ok: true; action: "created" | "kept"; pageId?: string; url?: string; found: string[]; missing: string[]; warnings: string[] }
+  | { ok: true; action: "created" | "kept"; pageId?: string; url?: string; clientPageUrl?: string; found: string[]; missing: string[]; warnings: string[] }
   | DoorError;
 
 // ── pure helpers ─────────────────────────────────────────────────────────────
@@ -187,6 +200,11 @@ export async function readTemplate(notion: NotionLike, templateId: string): Prom
 export async function cloneTemplate(notion: NotionLike, opts: { templateId: string; parentId: string; title: string; onPage?: (pageId: string, url: string) => Promise<void> }): Promise<CloneResult> {
   const t = await readTemplate(notion, opts.templateId);
   const warnings: string[] = [];
+  for (const tdb of Object.values(t.dbs)) {
+    for (const g of EXPECTED_GLOBAL_LINKS[tdb.title] ?? []) {
+      if (!tdb.properties[g.column]) warnings.push(`${tdb.title}: link column "${g.column}" left out: share ${g.target} with “syntellic strategy app” in Notion`);
+    }
+  }
   const page = await notion.pages.create({
     parent: { type: "page_id", page_id: opts.parentId },
     ...(t.icon ? { icon: t.icon } : {}),
@@ -291,24 +309,107 @@ export async function cloneTemplate(notion: NotionLike, opts: { templateId: stri
   return { pageId: page.id, url: page.url, databases, warnings };
 }
 
+// ── the client's page in 01 Clients (client-first: client → "<Client> — Waterline") ──
+
+export interface NotionCfg {
+  templateId?: string;
+  /** The Clients database (01 Clients). Each client gets one row; their Waterline page goes under it. */
+  clientsDataSourceId?: string;
+  /** Fallback when no Clients database is configured: a plain parent page. */
+  parentId?: string;
+}
+
+function headerFor(a: Record<string, unknown>): Prop[] {
+  const plan = (a.package as { plan?: { name?: string; videosPerMonth?: number } } | undefined)?.plan;
+  const term = (a.billing as { term?: { start?: string; end?: string; orderId?: string; monthly?: number } } | undefined)?.term;
+  const bits = [
+    plan?.name ? `${plan.name} plan` : null,
+    plan?.videosPerMonth != null ? `${plan.videosPerMonth} videos a month` : null,
+    term?.start && term?.end ? `${term.start} → ${term.end}` : null,
+    term?.monthly != null ? `$${term.monthly}/month` : null,
+    term?.orderId ? `order #${term.orderId}` : null,
+  ].filter(Boolean);
+  return [
+    {
+      object: "block",
+      type: "callout",
+      callout: {
+        icon: { type: "emoji", emoji: "🧾" },
+        rich_text: [{ type: "text", text: { content: `From onboard (don't edit here; onboard is the source): ${bits.join(" · ") || "deal not sent yet"}` } }],
+      },
+    },
+  ];
+}
+
+const bareId = (x: string) => x.replace("collection://", "");
+
+/** Finds the client's row in Clients by "onboard id", or creates it. Never changes an existing row. */
+export async function ensureClientHub(
+  notion: NotionLike,
+  a: Record<string, unknown>,
+  id: string,
+  cfg: NotionCfg,
+  known?: { pageId?: string }
+): Promise<{ pageId: string; url: string; created: boolean }> {
+  if (known?.pageId) {
+    try {
+      const p = await notion.pages.retrieve({ page_id: known.pageId });
+      if (!p.in_trash && !p.archived) return { pageId: p.id, url: p.url, created: false };
+    } catch {
+      /* gone: find or make it again */
+    }
+  }
+  const name = `${a.isDemo ? "TEST — " : ""}${String(a.name ?? id)}`;
+  if (cfg.clientsDataSourceId) {
+    const ds = bareId(cfg.clientsDataSourceId);
+    const schema = (await notion.dataSources.retrieve({ data_source_id: ds })).properties as Record<string, Prop>;
+    if (schema["onboard id"]?.type === "rich_text") {
+      const hit = await notion.dataSources.query({ data_source_id: ds, filter: { property: "onboard id", rich_text: { equals: id } }, page_size: 2 });
+      const row = hit.results?.[0];
+      if (row) return { pageId: row.id, url: row.url, created: false };
+    }
+    const titleProp = Object.entries(schema).find(([, v]) => v.type === "title")?.[0] ?? "Client";
+    const props: Prop = { [titleProp]: { title: [{ type: "text", text: { content: name } }] } };
+    const has = (k: string, t: string) => schema[k]?.type === t;
+    if (has("onboard id", "rich_text")) props["onboard id"] = { rich_text: [{ type: "text", text: { content: id } }] };
+    if (has("Products", "multi_select")) props.Products = { multi_select: [{ name: "Waterline" }] };
+    if (has("Lifecycle", "status")) props.Lifecycle = { status: { name: "Active" } };
+    if (has("Type", "select")) props.Type = { select: { name: "Person" } };
+    if (has("Primary email", "email") && a.email) props["Primary email"] = { email: String(a.email) };
+    const page = await notion.pages.create({ parent: { type: "data_source_id", data_source_id: ds }, properties: props, children: headerFor(a) });
+    return { pageId: page.id, url: page.url, created: true };
+  }
+  if (cfg.parentId) {
+    const page = await notion.pages.create({
+      parent: { type: "page_id", page_id: cfg.parentId },
+      properties: { title: { title: [{ type: "text", text: { content: name } }] } },
+      children: headerFor(a),
+    });
+    return { pageId: page.id, url: page.url, created: true };
+  }
+  throw Object.assign(new Error("NOTION_CLIENTS_DATA_SOURCE_ID is not set on strategy: which Clients database should client pages go in?"), { code: "not_configured" });
+}
+
 // ── the door step ────────────────────────────────────────────────────────────
 
 export async function createClientNotion(
   col: AccountsCol,
   notion: NotionLike,
   id: string,
-  cfg: { templateId?: string; parentId?: string },
+  cfg: NotionCfg,
   now = new Date()
 ): Promise<NotionCreateResult> {
   const a = await linkedAccount(col, id);
   if (isErr(a)) return a;
   const current = a.notion as { postsDataSourceId?: string } | undefined;
-  const act = (a.activation ?? {}) as { notionPage?: { status?: string; pageId?: string; url?: string; at?: Date | string } };
+  const act = (a.activation ?? {}) as { notionPage?: { status?: string; pageId?: string; url?: string; at?: Date | string }; notionClient?: { pageId?: string; url?: string } };
   if (current?.postsDataSourceId) {
     // never overwrite: strategy already points at a Notion page
     return { ok: true, action: "kept", pageId: act.notionPage?.pageId, url: act.notionPage?.url, found: [], missing: [], warnings: [] };
   }
-  if (!cfg.parentId) return { ok: false, status: 422, error: "NOTION_CLIENT_PAGES_PARENT_ID is not set on strategy: where should client pages go?" };
+  if (!cfg.clientsDataSourceId && !cfg.parentId) {
+    return { ok: false, status: 422, error: "NOTION_CLIENTS_DATA_SOURCE_ID is not set on strategy: which Clients database should client pages go in?" };
+  }
 
   // claim: one build at a time
   const stale = new Date(now.getTime() - CLAIM_STALE_MS);
@@ -335,9 +436,11 @@ export async function createClientNotion(
   const name = String(a.name ?? id);
   const title = `${a.isDemo ? "TEST — " : ""}${name} — Waterline`;
   try {
+    const hub = await ensureClientHub(notion, a, id, cfg, act.notionClient);
+    await col.updateOne({ id }, { $set: { "activation.notionClient": { pageId: hub.pageId, url: hub.url, createdByDoor: hub.created } } });
     const r = await cloneTemplate(notion, {
       templateId: cfg.templateId || DEFAULT_TEMPLATE_ID,
-      parentId: cfg.parentId,
+      parentId: hub.pageId,
       title,
       onPage: async (pageId, url) => {
         await col.updateOne({ id }, { $set: { "activation.notionPage": { status: "creating", at: now, pageId, url } } });
@@ -347,16 +450,52 @@ export async function createClientNotion(
     if (!config || missing.length) throw new Error(`the copy is missing ${missing.join(", ") || "Posts"}`);
     const done = { status: "done", at: new Date(), pageId: r.pageId, url: r.url, warnings: r.warnings };
     await col.updateOne({ id, "notion.postsDataSourceId": { $exists: false } }, { $set: { notion: config, "activation.notionAt": new Date(), "activation.notionPage": done, updatedAt: new Date() } });
-    return { ok: true, action: "created", pageId: r.pageId, url: r.url, found, missing, warnings: r.warnings };
+    return { ok: true, action: "created", pageId: r.pageId, url: r.url, clientPageUrl: hub.url, found, missing, warnings: r.warnings };
   } catch (err) {
     const code = (err as { code?: string })?.code;
     const msg =
-      code === "object_not_found" || code === "restricted_resource" || code === "unauthorized"
-        ? "strategy's Notion integration can't see the Client Template or the parent page: share both with “syntellic strategy app” (••• → Connections)"
+      code === "not_configured"
+        ? (err as Error).message
+        : code === "object_not_found" || code === "restricted_resource" || code === "unauthorized"
+        ? "strategy's Notion integration can't see the Client Template or the Clients database: share both with “syntellic strategy app” (••• → Connections)"
         : `Notion: ${err instanceof Error ? err.message : String(err)}`;
     const fresh = await col.findOne({ id });
     const page = ((fresh?.activation as typeof act | undefined)?.notionPage ?? {}) as Record<string, unknown>;
     await col.updateOne({ id }, { $set: { "activation.notionPage": { ...page, status: "failed", error: msg, at: new Date() } } });
     return { ok: false, status: code === "object_not_found" || code === "restricted_resource" ? 422 : 502, error: msg };
   }
+}
+
+// ── links on the client's page (after Drive): Drive folder · signed contract · onboard order ──
+
+export type LinksResult = { ok: true; action: "added" | "unchanged" } | DoorError;
+
+export async function addClientLinks(
+  col: AccountsCol,
+  notion: NotionLike,
+  id: string,
+  extra: { orderUrl?: string; contractUrl?: string },
+  now = new Date()
+): Promise<LinksResult> {
+  const a = await linkedAccount(col, id);
+  if (isErr(a)) return a;
+  const act = (a.activation ?? {}) as { notionClient?: { pageId?: string }; notionLinksAt?: Date };
+  if (act.notionLinksAt) return { ok: true, action: "unchanged" };
+  if (!act.notionClient?.pageId) return { ok: false, status: 409, error: "no client page in Notion yet: run the Notion step first" };
+  const item = (label: string, url?: string): Prop | null =>
+    url ? { object: "block", type: "bulleted_list_item", bulleted_list_item: { rich_text: [{ type: "text", text: { content: label, link: { url } } }] } } : null;
+  const drive = a.driveFolderId ? `https://drive.google.com/drive/folders/${String(a.driveFolderId)}` : undefined;
+  const children = [
+    { object: "block", type: "heading_3", heading_3: { rich_text: [{ type: "text", text: { content: "Links (added by setup)" } }] } },
+    item("Drive folder", drive),
+    item("Signed contract (copy in Drive)", extra.contractUrl),
+    item("Order in onboard", extra.orderUrl),
+  ].filter(Boolean);
+  try {
+    await notion.blocks.children.append({ block_id: act.notionClient.pageId, children });
+  } catch (err) {
+    return { ok: false, status: 502, error: `Notion: ${err instanceof Error ? err.message : String(err)}` };
+  }
+  await col.updateOne({ id }, { $set: { "activation.notionLinksAt": now } });
+  return { ok: true, action: "added" };
 }
