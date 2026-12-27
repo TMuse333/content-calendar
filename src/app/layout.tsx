@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { DbBanner } from "@/components/DbBanner";
 import { Inter } from "next/font/google";
 import "./globals.css";
 import { Providers } from "./providers";
@@ -25,6 +26,7 @@ export default function RootLayout({
         <Providers>
           <AppShell>{children}</AppShell>
         </Providers>
+        <DbBanner />
       </body>
     </html>
   );

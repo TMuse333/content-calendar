@@ -100,15 +100,53 @@ export interface BrandConfig {
 
 // Client billing status
 export interface BillingStatus {
-  status: "unpaid" | "paid";
+  status?: "unpaid" | "paid";
   paidAt?: Date;
+  /** The signed term, as sold in the purser (onboard). Written by the activation handoff. */
+  term?: BillingTerm;
+}
+
+export interface BillingTerm {
+  orderId: string;          // purser order id, e.g. "0003"
+  start: string;            // YYYY-MM-DD, first day of service
+  end: string;              // YYYY-MM-DD, last day of service
+  monthly: number;          // CAD per month (what they pay)
+  scheduled: boolean;       // card on file + Stripe schedule created
+  stripeMode: "test" | "live";
 }
 
 // Package limits for deliverables
 export interface PackageLimits {
-  carousels: number;
-  graphics: number;
-  videos: number;
+  carousels?: number;
+  graphics?: number;
+  videos?: number;
+  /** What was sold (snapshot from the signed order). Written by the activation handoff. */
+  plan?: SoldPlan;
+}
+
+export interface SoldPlan {
+  name: string;
+  videosPerMonth: number;
+  storyCalls: number;
+  entitlements: string[];
+}
+
+/** The Activation cycle's record on the account (notify: src/lib/cycles.ts, A4–A8). */
+export interface ActivationRecord {
+  source: "onboard";
+  linkedAt: Date;
+  created: boolean;          // true = this door created the account; false = linked an existing one
+  dealAt?: Date;
+  dealHash?: string;
+  notionAt?: Date;
+  driveAt?: Date;
+  baselineId?: string;       // publish baselines.baselineId (A5)
+  baselineAt?: Date;
+  reviewId?: string;         // strategy intake_reviews id (A6)
+  initializedAt?: Date;      // A7: operator marked the tree ready
+  scheduleApprovedAt?: Date; // the videos approved (rev 4)
+  /** A8–A9: the month-1 plan shared with the client (strategy.plans) */
+  plan?: { id: string; sharedAt?: Date; approvedAt?: Date; approved?: number; total?: number };
 }
 
 // Client review portal config
@@ -201,6 +239,19 @@ export interface StrategyAccount {
 
   // True for demo/test accounts (never mix with real client data)
   isDemo?: boolean;
+
+  // The Activation cycle (onboard → strategy init). Absent on accounts set up by hand.
+  activation?: ActivationRecord;
+
+  // Who speaks to whom (rev 4 B1): e.g. { speaker: "Syntellic, a marketing agency", audience: "real estate agents" }.
+  // The tree's rules are constant; this relationship is what varies per client.
+  relationship?: { speaker: string; audience: string; setAt?: Date };
+
+  // The client's Waterline home (/c/<token>): one revocable token per account.
+  clientHome?: { token: string; createdAt: Date; revokedAt?: Date };
+
+  // Written by captureBaseline (lib/baseline/capture.ts); typed here for readers.
+  baselineStatus?: { state: string; baselineId?: string; capturedAt?: string | Date; source?: string; attemptedAt?: string | Date; error?: string };
 
   // Metadata
   status: AccountStatus;
