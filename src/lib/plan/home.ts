@@ -25,6 +25,7 @@ export async function homePayload(db: Db, a: Record<string, unknown>, publicBase
   const act = (a.activation ?? {}) as { reviewId?: string; initializedAt?: unknown };
   const plans = (await clientPlans(db, id)).map(clientView);
   const refs = ((a.clientHome as { references?: { url: string; at: string }[] } | undefined)?.references ?? []).map((r) => ({ url: r.url, at: r.at }));
+  const ch = (a.clientHome ?? {}) as { setupCall?: { start: string; minutes: number; joinUrl?: string }; bookingUrl?: string };
   return {
     name: String(a.name ?? ""),
     plan: plan ? { name: plan.name, videosPerMonth: plan.videosPerMonth, storyCalls: plan.storyCalls } : null,
@@ -41,6 +42,11 @@ export async function homePayload(db: Db, a: Record<string, unknown>, publicBase
     connectUrl: `${publicBase.replace(/\/$/, "")}/api/auth/instagram-login/connect?accountId=${encodeURIComponent(id)}&source=onboard`,
     connectFacebookUrl: `${publicBase.replace(/\/$/, "")}/api/auth/instagram/connect?accountId=${encodeURIComponent(id)}&source=onboard`,
     references: refs,
+    // the setup call: booked on the sales call (time + join link), or the link to book it
+    setupCall: ch.setupCall ?? null,
+    bookingUrl: ch.bookingUrl ?? null,
+    // demos and the rehearsal: Instagram is connected together on the setup call, never from here
+    instagramOnCall: process.env.CLIENT_HOME_DEMO === "1",
     plans,
   };
 }

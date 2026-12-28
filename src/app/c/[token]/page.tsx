@@ -20,11 +20,16 @@ interface Home {
   connectUrl: string;
   connectFacebookUrl?: string;
   references: { url: string }[];
+  setupCall: { start: string; minutes: number; joinUrl?: string } | null;
+  bookingUrl: string | null;
+  instagramOnCall: boolean;
   plans: PlanView[];
 }
 
 const monthName = (m: string) => new Date(`${m}-15T12:00:00Z`).toLocaleDateString("en-CA", { month: "long", year: "numeric" });
 const day = (d: string) => new Date(`${d}T12:00:00Z`).toLocaleDateString("en-CA", { month: "short", day: "numeric" });
+const callWhen = (iso: string) =>
+  new Date(iso).toLocaleString("en-CA", { timeZone: "America/Halifax", weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" }) + " (Atlantic time)";
 const JOB: Record<string, string> = { reach: "Brings new people in", convert: "Turns viewers into conversations", unset: "" };
 
 function Step({ done, children }: { done: boolean; children: React.ReactNode }) {
@@ -110,6 +115,8 @@ export default function WaterlineHome() {
           <Step done={s.instagram.done}>
             {s.instagram.done ? (
               <>Instagram connected as @{s.instagram.username}</>
+            ) : home.instagramOnCall ? (
+              <div>Connect your Instagram: we&apos;ll do this together on your setup call.</div>
             ) : (
               <div className="space-y-2">
                 <div>Connect your Instagram (2 minutes), so we can see where you&apos;re starting from.</div>
@@ -124,7 +131,22 @@ export default function WaterlineHome() {
           </Step>
           <Step done={s.meeting}>
             <div className="space-y-2">
-              <div>Intake meeting{s.meeting ? "" : ": bring a few videos you like"}</div>
+              {home.setupCall ? (
+                <div>
+                  Setup call: <b>{callWhen(home.setupCall.start)}</b>
+                  {home.setupCall.joinUrl && !s.meeting && (
+                    <> · <a href={home.setupCall.joinUrl} className="underline">join link</a></>
+                  )}
+                  {!s.meeting && <div className="text-sm text-slate-400">Bring a few videos you like.</div>}
+                </div>
+              ) : home.bookingUrl && !s.meeting ? (
+                <div className="space-y-2">
+                  <div>Book your setup call: bring a few videos you like.</div>
+                  <a href={home.bookingUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#4fb3d9] text-[#06202d] font-medium text-sm">Pick a time</a>
+                </div>
+              ) : (
+                <div>Setup call{s.meeting ? "" : ": bring a few videos you like"}</div>
+              )}
               {!s.meeting && (
                 <div className="space-y-2">
                   {home.references.length > 0 && <ul className="text-sm text-slate-400 list-disc ml-5">{home.references.map((r) => <li key={r.url} className="break-all">{r.url}</li>)}</ul>}

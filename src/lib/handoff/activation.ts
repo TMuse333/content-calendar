@@ -412,14 +412,35 @@ export async function storeIntakeReview(accounts: AccountsCol, reviews: ReviewsC
 
 export type HomeResult = { ok: true; action: "created" | "exists"; token: string; path: string } | DoorError;
 
-export async function ensureClientHome(col: AccountsCol, id: string, newToken: () => string, now = new Date()): Promise<HomeResult> {
+/** What onboard tells the home about the setup call: the time booked on the sales call, or the booking link. */
+export interface HomeExtras {
+  setupCall?: { start: string; minutes?: number; joinUrl?: string } | null;
+  bookingUrl?: string | null;
+}
+
+function homeExtrasSet(x?: HomeExtras): Record<string, unknown> {
+  const set: Record<string, unknown> = {};
+  if (!x) return set;
+  if (x.setupCall && !Number.isNaN(Date.parse(x.setupCall.start))) {
+    set["clientHome.setupCall"] = { start: x.setupCall.start, minutes: Number(x.setupCall.minutes) > 0 ? Number(x.setupCall.minutes) : 45, ...(x.setupCall.joinUrl ? { joinUrl: x.setupCall.joinUrl } : {}) };
+  }
+  if (x.bookingUrl && /^https:\/\//.test(x.bookingUrl)) set["clientHome.bookingUrl"] = x.bookingUrl;
+  return set;
+}
+
+export async function ensureClientHome(col: AccountsCol, id: string, newToken: () => string, now = new Date(), extras?: HomeExtras): Promise<HomeResult> {
   const a = await linkedAccount(col, id);
   if (isErr(a)) return a;
+  const extra = homeExtrasSet(extras);
   const existing = (a.clientHome as { token?: string } | undefined)?.token;
-  if (existing) return { ok: true, action: "exists", token: existing, path: `/c/${existing}` };
+  if (existing) {
+    if (Object.keys(extra).length) await col.updateOne({ id }, { $set: extra });
+    return { ok: true, action: "exists", token: existing, path: `/c/${existing}` };
+  }
   const token = newToken();
   await col.updateOne({ id, "clientHome.token": { $exists: false } }, { $set: { clientHome: { token, createdAt: now }, updatedAt: now } });
   const after = await col.findOne({ id });
   const t = (after?.clientHome as { token?: string } | undefined)?.token ?? token;
+  if (Object.keys(extra).length) await col.updateOne({ id }, { $set: extra });
   return { ok: true, action: "created", token: t, path: `/c/${t}` };
 }
