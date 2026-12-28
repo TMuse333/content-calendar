@@ -17,6 +17,7 @@ import {
   Phone,
   Network,
   Send,
+  Layers,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useAccount } from "@/contexts/AccountContext";
@@ -112,6 +113,12 @@ export function Sidebar() {
           href: `${accountBase}/tree`,
           icon: Network,
           description: "Situation tree · overall board + per-call coverage, ideas & analysis",
+        },
+        {
+          label: "Strategy",
+          href: `${accountBase}/strategy`,
+          icon: Layers,
+          description: "Tree, questions, features & action steps · linked lists",
         },
         {
           label: "Recaps",
