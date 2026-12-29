@@ -7,14 +7,17 @@
  * Phone: one list at a time behind a sticky tab bar; tap a link chip to jump to
  * the linked item. Desktop (xl): all four lists side by side.
  * Add / edit / link editing happen in one bottom sheet. Drafts are marked.
+ * A second view, "Entropy to reduce", shows the questions as a visitor's doubts.
  *
- * Data: GET/POST /api/accounts/[id]/strategy-lists, PATCH/DELETE …/[itemId].
+ * Data: GET/POST /api/accounts/[id]/strategy-lists, PATCH/DELETE …/[itemId],
+ *       GET …/library (the posted posts a question can point to).
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { Loader2, Plus, Pencil, Trash2, X, Network, HelpCircle, Sparkles, Footprints } from "lucide-react";
 import { LEVEL_COLORS, type EntropyLevel } from "@/lib/entropy/constants";
-import type { ItemStatus, ListKind, ListLinks, StrategyItem } from "@/lib/strategy-lists/types";
+import type { ItemStatus, LibraryItem, ListKind, ListLinks, StrategyItem } from "@/lib/strategy-lists/types";
+import { EntropyToReduce } from "./components/EntropyToReduce";
 
 const KINDS: ListKind[] = ["situation", "question", "feature", "action"];
 const LEVELS: EntropyLevel[] = ["L1", "L2", "L3", "L4", "L5", "L6", "L7"];
@@ -38,6 +41,12 @@ const LINK_LABEL: Record<ListKind, Record<ListKind, string>> = {
   action: { situation: "Situations", question: "Questions", feature: "Features", action: "" },
 };
 
+type View = "lists" | "entropy";
+const VIEWS: { id: View; label: string }[] = [
+  { id: "lists", label: "Four lists" },
+  { id: "entropy", label: "Entropy to reduce" },
+];
+
 type Lists = Record<ListKind, StrategyItem[]>;
 const EMPTY_LISTS: Lists = { situation: [], question: [], feature: [], action: [] };
 
@@ -53,11 +62,20 @@ async function fetchLists(accountId: string): Promise<Lists> {
   return { ...EMPTY_LISTS, ...j.data };
 }
 
+async function fetchLibrary(accountId: string): Promise<LibraryItem[]> {
+  const r = await fetch(`/api/accounts/${accountId}/strategy-lists/library`);
+  if (!r.ok) throw new Error("Failed to load the library");
+  return (await r.json()).data;
+}
+
 export default function StrategyListsPage() {
   const { id } = useParams() as { id: string };
   const [lists, setLists] = useState<Lists>(EMPTY_LISTS);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [view, setView] = useState<View>("lists");
+  const [library, setLibrary] = useState<LibraryItem[] | null>(null);
+  const [libraryFailed, setLibraryFailed] = useState(false);
   const [tab, setTab] = useState<ListKind>("situation");
   const [flash, setFlash] = useState<string | null>(null);
   const [editing, setEditing] = useState<{ kind: ListKind; item?: StrategyItem } | null>(null);
@@ -80,6 +98,9 @@ export default function StrategyListsPage() {
       .then((data) => live && (setLists(data), setError(null)))
       .catch((e) => live && setError(e instanceof Error ? e.message : "Failed to load"))
       .finally(() => live && setLoading(false));
+    fetchLibrary(id)
+      .then((data) => live && (setLibrary(data), setLibraryFailed(false)))
+      .catch(() => live && setLibraryFailed(true));
     return () => {
       live = false;
     };
@@ -90,6 +111,8 @@ export default function StrategyListsPage() {
     for (const k of KINDS) for (const i of lists[k]) m.set(i.id, i);
     return m;
   }, [lists]);
+
+  const siteItems = useMemo(() => [...lists.situation, ...lists.question], [lists]);
 
   const jumpTo = (target: StrategyItem) => {
     setTab(target.kind);
@@ -123,41 +146,68 @@ export default function StrategyListsPage() {
             {total} items{drafts ? ` · ${drafts} draft` : ""}. Each video takes one item from each list.
           </p>
           {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
-        </header>
-
-        {/* Phone/tablet: tab bar */}
-        <nav className="xl:hidden sticky top-0 z-10 -mx-4 px-4 py-2 bg-slate-950/95 backdrop-blur border-b border-slate-800 mb-3">
-          <div className="grid grid-cols-4 gap-1">
-            {KINDS.map((k) => (
+          <div className="mt-3 flex gap-1">
+            {VIEWS.map((v) => (
               <button
-                key={k}
-                onClick={() => setTab(k)}
-                className={`rounded-lg px-1 py-2 text-xs font-medium leading-tight ${
-                  tab === k ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40" : "text-slate-400 border border-transparent"
+                key={v.id}
+                onClick={() => setView(v.id)}
+                aria-pressed={view === v.id}
+                className={`rounded-lg px-3 py-2 text-sm font-medium ${
+                  view === v.id
+                    ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40"
+                    : "text-slate-400 border border-slate-800"
                 }`}
               >
-                {META[k].label}
-                <span className="block text-[10px] opacity-70">{lists[k].length}</span>
+                {v.label}
               </button>
             ))}
           </div>
-        </nav>
+        </header>
 
-        <div className="grid grid-cols-1 xl:grid-cols-4 gap-4">
-          {KINDS.map((k) => (
-            <section key={k} className={`${tab === k ? "block" : "hidden"} xl:block min-w-0`}>
-              <ListColumn
-                kind={k}
-                items={lists[k]}
-                byId={byId}
-                flash={flash}
-                onAdd={() => setEditing({ kind: k })}
-                onEdit={(item) => setEditing({ kind: k, item })}
-                onJump={jumpTo}
-              />
-            </section>
-          ))}
-        </div>
+        {view === "entropy" ? (
+          <EntropyToReduce
+            items={siteItems}
+            library={library}
+            libraryFailed={libraryFailed}
+            onEdit={(item) => setEditing({ kind: "question", item })}
+          />
+        ) : (
+          <>
+            {/* Phone/tablet: tab bar */}
+            <nav className="xl:hidden sticky top-0 z-10 -mx-4 px-4 py-2 bg-slate-950/95 backdrop-blur border-b border-slate-800 mb-3">
+              <div className="grid grid-cols-4 gap-1">
+                {KINDS.map((k) => (
+                  <button
+                    key={k}
+                    onClick={() => setTab(k)}
+                    className={`rounded-lg px-1 py-2 text-xs font-medium leading-tight ${
+                      tab === k ? "bg-cyan-500/20 text-cyan-300 border border-cyan-500/40" : "text-slate-400 border border-transparent"
+                    }`}
+                  >
+                    {META[k].label}
+                    <span className="block text-[10px] opacity-70">{lists[k].length}</span>
+                  </button>
+                ))}
+              </div>
+            </nav>
+
+            <div className="grid grid-cols-1 xl:grid-cols-4 gap-4">
+              {KINDS.map((k) => (
+                <section key={k} className={`${tab === k ? "block" : "hidden"} xl:block min-w-0`}>
+                  <ListColumn
+                    kind={k}
+                    items={lists[k]}
+                    byId={byId}
+                    flash={flash}
+                    onAdd={() => setEditing({ kind: k })}
+                    onEdit={(item) => setEditing({ kind: k, item })}
+                    onJump={jumpTo}
+                  />
+                </section>
+              ))}
+            </div>
+          </>
+        )}
       </div>
 
       {editing && (
@@ -166,6 +216,8 @@ export default function StrategyListsPage() {
           kind={editing.kind}
           item={editing.item}
           lists={lists}
+          library={library}
+          libraryFailed={libraryFailed}
           onClose={() => setEditing(null)}
           onSaved={async () => {
             setEditing(null);
@@ -354,6 +406,8 @@ function EditSheet({
   kind,
   item,
   lists,
+  library,
+  libraryFailed,
   onClose,
   onSaved,
 }: {
@@ -361,6 +415,8 @@ function EditSheet({
   kind: ListKind;
   item?: StrategyItem;
   lists: Lists;
+  library: LibraryItem[] | null;
+  libraryFailed: boolean;
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
@@ -370,6 +426,10 @@ function EditSheet({
   const [note, setNote] = useState(item?.note ?? "");
   const [status, setStatus] = useState<ItemStatus>(item?.status ?? "draft");
   const [levels, setLevels] = useState<EntropyLevel[]>(item?.levels ?? []);
+  const [owner, setOwner] = useState(item?.owner ?? false);
+  const [contentIds, setContentIds] = useState<string[]>(item?.contentIds ?? []);
+  const [alsoAsked, setAlsoAsked] = useState((item?.alsoAsked ?? []).join("\n"));
+  const [publicText, setPublicText] = useState(item?.publicText ?? "");
   const [isBranch, setIsBranch] = useState(item?.level === "Branch");
   const [parentId, setParentId] = useState(item?.parentId ?? "");
   const [links, setLinks] = useState<ListLinks>(
@@ -386,6 +446,16 @@ function EditSheet({
     setLinks((l) => ({ ...l, [f]: l[f].includes(lid) ? l[f].filter((x) => x !== lid) : [...l[f], lid] }));
   };
 
+  // Linked items that aren't in the library stay listed, so they can be unticked.
+  const contentOptions = [
+    ...(library ?? []),
+    ...(item?.contentIds ?? [])
+      .filter((cid) => !library?.some((l) => l.id === cid))
+      .map((cid) => ({ id: cid, title: library ? `Not among the posted posts (${cid})` : cid })),
+  ];
+  const toggleContent = (cid: string) =>
+    setContentIds((ids) => (ids.includes(cid) ? ids.filter((x) => x !== cid) : [...ids, cid]));
+
   const save = async () => {
     if (!text.trim()) {
       setErr("Text is required");
@@ -401,7 +471,13 @@ function EditSheet({
       links: Object.fromEntries(KINDS.filter((k) => k !== kind).map((k) => [LINK_FIELD[k], links[LINK_FIELD[k]]])),
     };
     if (kind === "feature") body.description = description;
-    if (kind === "question") body.levels = levels;
+    if (kind === "question") {
+      body.levels = levels;
+      body.owner = owner;
+      body.contentIds = contentIds;
+      body.alsoAsked = alsoAsked.split("\n");
+      body.publicText = publicText;
+    }
     if (kind === "situation") {
       body.level = isBranch ? "Branch" : "Situation";
       body.parentId = isBranch ? null : parentId || null;
@@ -489,6 +565,59 @@ function EditSheet({
                 })}
               </div>
             </div>
+          )}
+
+          {kind === "question" && (
+            <>
+              <label className="flex items-start gap-2 text-sm text-slate-300">
+                <input type="checkbox" className="mt-1" checked={owner} onChange={(e) => setOwner(e.target.checked)} />
+                <span>
+                  This is about the owner
+                  <span className="block text-xs text-slate-500">
+                    Every visitor gets it. It then sits in the owner part only, not under a situation.
+                  </span>
+                </span>
+              </label>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">What visitors see (optional)</label>
+                <input
+                  value={publicText}
+                  onChange={(e) => setPublicText(e.target.value)}
+                  className={input}
+                  placeholder="Leave empty to use the question as written"
+                />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">Other ways people ask it, one per line</label>
+                <textarea rows={3} value={alsoAsked} onChange={(e) => setAlsoAsked(e.target.value)} className={input} />
+              </div>
+              <div>
+                <label className="block text-xs text-slate-400 mb-1">
+                  Content that answers it <span className="text-slate-600">· {contentIds.length} linked</span>
+                </label>
+                {!library && (
+                  <p className={`text-xs mb-1 ${libraryFailed ? "text-red-400" : "text-slate-600"}`}>
+                    {libraryFailed ? "The posted posts couldn't be loaded. Reload to try again." : "Loading posted posts…"}
+                  </p>
+                )}
+                {library && contentOptions.length === 0 && <p className="text-xs text-slate-600">No posted posts yet.</p>}
+                {contentOptions.length > 0 && (
+                  <div className="max-h-44 overflow-y-auto rounded-lg border border-slate-800 divide-y divide-slate-800">
+                    {contentOptions.map((o) => (
+                      <label key={o.id} className="flex items-start gap-2 px-3 py-2 text-sm text-slate-300">
+                        <input
+                          type="checkbox"
+                          className="mt-1"
+                          checked={contentIds.includes(o.id)}
+                          onChange={() => toggleContent(o.id)}
+                        />
+                        <span className="min-w-0 break-words">{o.title || "Untitled post"}</span>
+                      </label>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
           )}
 
           {kind === "situation" && (
