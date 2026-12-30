@@ -39,8 +39,28 @@ export interface ListLinks {
   actionIds: string[];
 }
 
+/** What a question holds for the site object ("Entropy to reduce"). */
+export interface QuestionFields {
+  /** about the owner of the site, so it counts for every visitor */
+  owner: boolean;
+  /** the library items that answer it */
+  contentIds: string[];
+  /** other ways people word it */
+  alsoAsked: string[];
+  /** the wording visitors see; null = the question's own text */
+  publicText: string | null;
+}
+
+/** A library item a question can point to. */
+export interface LibraryItem {
+  id: string;
+  title: string;
+  /** only given in exchange for an email */
+  gated: boolean;
+}
+
 /** One item on any of the four lists, as the API returns it (links resolved). */
-export interface StrategyItem {
+export interface StrategyItem extends Partial<QuestionFields> {
   id: string;
   accountId: string;
   kind: ListKind;
@@ -52,6 +72,7 @@ export interface StrategyItem {
   order: number;
   /** questions only: entropy level(s), usually one (Q10 is L1 / L7). */
   levels?: EntropyLevel[];
+  // owner, contentIds, alsoAsked, publicText: questions only, always filled in on read
   /** situations only */
   level?: SituationLevel;
   parentId?: string;

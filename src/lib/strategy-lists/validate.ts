@@ -16,6 +16,12 @@ function str(v: unknown, max: number): string | undefined {
   return typeof v === "string" ? v.trim().slice(0, max) : undefined;
 }
 
+/** A list of texts: trimmed, blanks and repeats dropped. */
+function strList(v: unknown): string[] | undefined {
+  if (!Array.isArray(v) || !v.every((x) => typeof x === "string")) return undefined;
+  return [...new Set((v as string[]).map((x) => x.trim().slice(0, MAX_TEXT)).filter(Boolean))];
+}
+
 export function parseItemInput(body: unknown, { requireText }: { requireText: boolean }): Result {
   if (!body || typeof body !== "object") return { ok: false, error: "Body must be a JSON object" };
   const b = body as Record<string, unknown>;
@@ -46,6 +52,22 @@ export function parseItemInput(body: unknown, { requireText }: { requireText: bo
       return { ok: false, error: "levels must be a list of L1–L7" };
     }
     input.levels = [...new Set(b.levels as EntropyLevel[])];
+  }
+  if (b.owner !== undefined) {
+    if (typeof b.owner !== "boolean") return { ok: false, error: "owner must be true or false" };
+    input.owner = b.owner;
+  }
+  for (const field of ["contentIds", "alsoAsked"] as const) {
+    if (b[field] === undefined) continue;
+    const list = strList(b[field]);
+    if (!list) return { ok: false, error: `${field} must be a list of text` };
+    input[field] = list;
+  }
+  if (b.publicText !== undefined) {
+    if (b.publicText !== null && typeof b.publicText !== "string") {
+      return { ok: false, error: "publicText must be a string or null" };
+    }
+    input.publicText = str(b.publicText, MAX_TEXT) || null;
   }
   if (b.level !== undefined) {
     if (b.level !== "Branch" && b.level !== "Situation") return { ok: false, error: "level must be Branch or Situation" };

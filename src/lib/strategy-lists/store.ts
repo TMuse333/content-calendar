@@ -10,6 +10,7 @@
 import { Collection, ObjectId } from "mongodb";
 import clientPromise from "@/lib/mongodb/clientPromise";
 import type { EntropyLevel } from "@/lib/entropy/constants";
+import { questionFields } from "./site-input";
 import {
   LINK_FIELD,
   LIST_KINDS,
@@ -17,6 +18,7 @@ import {
   type ItemStatus,
   type ListKind,
   type ListLinks,
+  type QuestionFields,
   type SituationLevel,
   type StrategyItem,
 } from "./types";
@@ -25,7 +27,7 @@ const DB_NAME = "strategy";
 const ITEMS = "strategy_items";
 const LINKS = "strategy_links";
 
-interface ItemDoc {
+interface ItemDoc extends Partial<QuestionFields> {
   _id?: ObjectId;
   accountId: string;
   kind: ListKind;
@@ -87,6 +89,7 @@ function toItem(doc: ItemDoc, links: ListLinks): StrategyItem {
     note: doc.note,
     order: doc.order,
     levels: doc.levels,
+    ...(doc.kind === "question" ? questionFields(doc) : {}),
     level: doc.level,
     parentId: doc.parentId,
     results: doc.results,
@@ -137,7 +140,7 @@ export async function hasMongoTree(accountId: string): Promise<boolean> {
   return (await items.countDocuments({ accountId, kind: "situation" }, { limit: 1 })) > 0;
 }
 
-export interface ItemInput {
+export interface ItemInput extends Partial<QuestionFields> {
   code?: string;
   text?: string;
   description?: string;
@@ -171,7 +174,10 @@ export async function createItem(accountId: string, kind: ListKind, input: ItemI
   if (input.code) doc.code = input.code;
   if (input.description) doc.description = input.description;
   if (input.note) doc.note = input.note;
-  if (kind === "question") doc.levels = input.levels ?? [];
+  if (kind === "question") {
+    doc.levels = input.levels ?? [];
+    Object.assign(doc, questionFields(input));
+  }
   if (kind === "situation") {
     doc.level = input.level ?? "Situation";
     if (input.parentId) doc.parentId = input.parentId;
@@ -201,7 +207,14 @@ export async function updateItem(
   if (input.status !== undefined) $set.status = input.status;
   if (input.note !== undefined) $set.note = input.note;
   if (input.order !== undefined) $set.order = input.order;
-  if (existing.kind === "question" && input.levels !== undefined) $set.levels = input.levels;
+  if (existing.kind === "question") {
+    // A field that wasn't sent is left alone, so an older client can't wipe it.
+    if (input.levels !== undefined) $set.levels = input.levels;
+    if (input.owner !== undefined) $set.owner = input.owner;
+    if (input.contentIds !== undefined) $set.contentIds = input.contentIds;
+    if (input.alsoAsked !== undefined) $set.alsoAsked = input.alsoAsked;
+    if (input.publicText !== undefined) $set.publicText = input.publicText;
+  }
   if (existing.kind === "situation") {
     if (input.level !== undefined) $set.level = input.level;
     if (input.parentId === null || input.parentId === "") $unset.parentId = "";
