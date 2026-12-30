@@ -1,197 +1,58 @@
 /**
- * Instagram Token Refresh
+ * Instagram token renewal — RETIRED in Strategy (System Spec §4, 2026-12-14).
+ * The publish app is the only app that renews tokens (its daily
+ * /api/cron/refresh-tokens). This route no longer renews anything itself:
  *
- * Refreshes long-lived tokens before they expire.
- * Can be called:
- * - Manually: POST /api/auth/instagram/refresh?accountId=xxx
- * - Cron job: POST /api/auth/instagram/refresh (refreshes all expiring soon)
- *
- * Long-lived tokens can be refreshed as long as they haven't expired.
- * Best practice: refresh when 7+ days remain.
+ * - POST ?accountId=x  (settings-page "Refresh token" button) → asks publish to
+ *   renew that one login and returns the button's { results: [{ success, error }] }
+ *   shape. Publish skips a login renewed < 24h ago.
+ * - without accountId (the old nightly bulk renewal) → 410 Gone.
  */
-
 import { NextRequest, NextResponse } from "next/server";
-import { MongoClient } from "mongodb";
-import { refreshIgLoginToken } from "@/lib/platforms/ig-login";
-
-interface RefreshResult {
-  accountId: string;
-  success: boolean;
-  error?: string;
-  newExpiresAt?: Date;
-}
+import { publishBase } from "@/lib/publish/writeback";
 
 export async function POST(request: NextRequest) {
-  const searchParams = request.nextUrl.searchParams;
-  const specificAccountId = searchParams.get("accountId");
-
-  const appId = process.env.INSTAGRAM_APP_ID;
-  const appSecret = process.env.INSTAGRAM_APP_SECRET;
-  const mongoUri = process.env.MONGODB_URI;
-
-  if (!appId || !appSecret) {
+  const accountId = request.nextUrl.searchParams.get("accountId");
+  if (!accountId) {
     return NextResponse.json(
-      { error: "App credentials not configured" },
-      { status: 500 }
+      { error: "Gone: Instagram tokens are renewed by the publish app (/api/cron/refresh-tokens), not Strategy." },
+      { status: 410 }
     );
   }
 
-  if (!mongoUri) {
-    return NextResponse.json(
-      { error: "Database not configured" },
-      { status: 500 }
-    );
-  }
-
-  const client = await MongoClient.connect(mongoUri);
-  const db = client.db("strategy");
-
+  let base: string;
   try {
-    // Find accounts to refresh
-    const query: Record<string, unknown> = {
-      "platforms.instagram.connected": true,
-      $or: [
-        { "platforms.instagram.userAccessToken": { $exists: true } },
-        { "platforms.instagram.apiHost": "instagram" },
-      ],
+    base = publishBase();
+  } catch (err) {
+    return NextResponse.json({ results: [{ accountId, success: false, error: err instanceof Error ? err.message : "publish URL not set" }] }, { status: 502 });
+  }
+  try {
+    const res = await fetch(`${base}/api/cron/refresh-tokens?accountId=${encodeURIComponent(accountId)}`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${process.env.PUBLISH_API_KEY ?? ""}` },
+      cache: "no-store",
+    });
+    const body = ((res.headers.get("content-type") ?? "").includes("json") ? await res.json() : {}) as {
+      error?: string;
+      results?: { outcome: string; reason?: string; newExpiresAt?: string }[];
     };
-
-    if (specificAccountId) {
-      query.id = specificAccountId;
-    } else {
-      // Only refresh tokens expiring in next 7 days
-      const sevenDaysFromNow = new Date();
-      sevenDaysFromNow.setDate(sevenDaysFromNow.getDate() + 7);
-      query["platforms.instagram.expiresAt"] = { $lt: sevenDaysFromNow };
+    if (!res.ok) {
+      return NextResponse.json({ results: [{ accountId, success: false, error: body.error ?? `publish HTTP ${res.status}` }] }, { status: res.status === 404 ? 404 : 502 });
     }
-
-    const accounts = await db.collection("accounts").find(query).toArray();
-
-    if (accounts.length === 0) {
-      await client.close();
-      return NextResponse.json({
-        message: specificAccountId
-          ? "Account not found or no Instagram connection"
-          : "No tokens need refreshing",
-        refreshed: 0,
-      });
-    }
-
-    const results: RefreshResult[] = [];
-
-    for (const account of accounts) {
-      const instagram = account.platforms?.instagram;
-
-      // Instagram Login connections refresh on graph.instagram.com.
-      if (instagram?.apiHost === "instagram" && instagram.accessToken) {
-        try {
-          const r = await refreshIgLoginToken(instagram.accessToken);
-          const now = new Date();
-          const newExpiresAt = new Date(now.getTime() + r.expiresIn * 1000);
-          await db.collection("accounts").updateOne(
-            { id: account.id },
-            {
-              $set: {
-                "platforms.instagram.accessToken": r.accessToken,
-                "platforms.instagram.expiresAt": newExpiresAt,
-                "platforms.instagram.lastRefreshedAt": now,
-                updatedAt: now,
-              },
-            }
-          );
-          results.push({ accountId: account.id, success: true, newExpiresAt });
-        } catch (err) {
-          results.push({ accountId: account.id, success: false, error: err instanceof Error ? err.message : "Unknown error" });
-        }
-        continue;
-      }
-
-      if (!instagram?.userAccessToken) continue;
-
-      try {
-        // Refresh the long-lived user token
-        const refreshUrl = new URL("https://graph.facebook.com/v21.0/oauth/access_token");
-        refreshUrl.searchParams.set("grant_type", "fb_exchange_token");
-        refreshUrl.searchParams.set("client_id", appId);
-        refreshUrl.searchParams.set("client_secret", appSecret);
-        refreshUrl.searchParams.set("fb_exchange_token", instagram.userAccessToken);
-
-        const refreshRes = await fetch(refreshUrl.toString());
-        const refreshData = await refreshRes.json();
-
-        if (refreshData.error) {
-          results.push({
-            accountId: account.id,
-            success: false,
-            error: refreshData.error.message,
-          });
-          continue;
-        }
-
-        const newToken = refreshData.access_token;
-        const expiresIn = refreshData.expires_in || 5184000;
-        const now = new Date();
-        const newExpiresAt = new Date(now.getTime() + expiresIn * 1000);
-
-        // Get new page access token
-        const pagesRes = await fetch(
-          `https://graph.facebook.com/v21.0/me/accounts?fields=id,access_token,instagram_business_account&access_token=${newToken}`
-        );
-        const pagesData = await pagesRes.json();
-
-        const page = pagesData.data?.find(
-          (p: { instagram_business_account?: { id: string } }) =>
-            p.instagram_business_account?.id === instagram.userId
-        );
-
-        const newPageToken = page?.access_token || instagram.accessToken;
-
-        // Update the account
-        await db.collection("accounts").updateOne(
-          { id: account.id },
-          {
-            $set: {
-              "platforms.instagram.accessToken": newPageToken,
-              "platforms.instagram.userAccessToken": newToken,
-              "platforms.instagram.expiresAt": newExpiresAt,
-              "platforms.instagram.lastRefreshedAt": now,
-              updatedAt: now,
-            },
-          }
-        );
-
-        results.push({
-          accountId: account.id,
-          success: true,
-          newExpiresAt,
-        });
-      } catch (err) {
-        const message = err instanceof Error ? err.message : "Unknown error";
-        results.push({
-          accountId: account.id,
-          success: false,
-          error: message,
-        });
-      }
-    }
-
-    await client.close();
-
-    const successCount = results.filter((r) => r.success).length;
-
+    const r = body.results?.[0];
+    if (!r) return NextResponse.json({ results: [{ accountId, success: false, error: "publish returned no result" }] }, { status: 502 });
     return NextResponse.json({
-      message: `Refreshed ${successCount}/${results.length} tokens`,
-      refreshed: successCount,
-      results,
+      results: [
+        r.outcome === "renewed"
+          ? { accountId, success: true, newExpiresAt: r.newExpiresAt }
+          : { accountId, success: false, error: r.reason ?? r.outcome },
+      ],
     });
   } catch (err) {
-    await client.close();
-    const message = err instanceof Error ? err.message : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    return NextResponse.json({ results: [{ accountId, success: false, error: `publish unreachable: ${err instanceof Error ? err.message : String(err)}` }] }, { status: 502 });
   }
 }
 
-// Also support GET for easy manual testing
-export async function GET(request: NextRequest) {
-  return POST(request);
+export async function GET() {
+  return NextResponse.json({ error: "Gone: use POST ?accountId= (asks publish to renew)." }, { status: 410 });
 }

@@ -6,6 +6,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { MongoClient } from "mongodb";
 import { captureBaseline, type BaselineDb } from "@/lib/baseline/capture";
 import { exchangeIgLoginCode, igLoginRedirectUri } from "@/lib/platforms/ig-login";
+import { pushConnection } from "@/lib/platforms/publish-connections";
 
 export const maxDuration = 60;
 
@@ -48,12 +49,13 @@ export async function GET(request: NextRequest) {
 
   const client = await MongoClient.connect(mongoUri);
   let hasNotion = false;
+  const connectedAt = new Date();
+  const expiresAt = new Date(connectedAt.getTime() + result.expiresIn * 1000);
   try {
     const db = client.db("strategy");
     const account = await db.collection("accounts").findOne({ id: accountId });
     if (!account) return fail("Account not found.");
     hasNotion = Boolean(account.notion?.postsDataSourceId);
-    const now = new Date();
     await db.collection("accounts").updateOne(
       { id: accountId },
       {
@@ -65,15 +67,30 @@ export async function GET(request: NextRequest) {
             userId: result.userId,
             username: result.username,
             accountType: result.accountType,
-            connectedAt: now,
-            expiresAt: new Date(now.getTime() + result.expiresIn * 1000),
+            connectedAt,
+            expiresAt,
           },
-          updatedAt: now,
+          updatedAt: connectedAt,
         },
       }
     );
   } finally {
     await client.close();
+  }
+
+  // Hand the login to publish, the only token store (System Spec §4). Strategy's
+  // own copy above is legacy (kept for one-deploy rollback until Step 4).
+  const pushed = await pushConnection(accountId, {
+    loginType: "instagram",
+    igUserId: result.userId,
+    username: result.username,
+    accessToken: result.accessToken,
+    expiresAt,
+    connectedAt,
+  });
+  if (!pushed.ok) {
+    console.error(`[ig-login] publish did not take the login for ${accountId}: ${pushed.error}`);
+    return fail("Instagram connected, but saving the login failed. Please try connecting again.");
   }
 
   after(async () => {

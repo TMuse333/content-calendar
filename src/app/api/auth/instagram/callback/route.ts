@@ -10,6 +10,7 @@
 
 import { NextRequest, NextResponse, after } from "next/server";
 import { captureBaseline, type BaselineDb } from "@/lib/baseline/capture";
+import { pushConnection } from "@/lib/platforms/publish-connections";
 
 // Leave room for the post-redirect baseline capture.
 export const maxDuration = 60;
@@ -235,6 +236,22 @@ export async function GET(request: NextRequest) {
     );
 
     await client.close();
+
+    // Hand the login to publish, the only token store (System Spec §4). Strategy's
+    // own copy above is legacy (kept for one-deploy rollback until Step 4).
+    const pushed = await pushConnection(accountId, {
+      loginType: "facebook",
+      igUserId: instagramAccount.id,
+      username: instagramAccount.username ?? null,
+      accessToken: pageAccessToken,
+      userAccessToken: longLivedToken,
+      expiresAt,
+      connectedAt: now,
+    });
+    if (!pushed.ok) {
+      console.error(`[ig-connect] publish did not take the login for ${accountId}: ${pushed.error}`);
+      return errorRedirect("Instagram connected, but saving the login failed. Please try connecting again.");
+    }
 
     // Capture the baseline after the redirect is sent. `after` keeps the
     // function alive until this finishes (a bare un-awaited fetch was often

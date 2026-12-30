@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { getAccountById } from "@/lib/mongodb/accounts";
+import { loadIgCredentials, unavailableStatus } from "@/lib/platforms/credentials";
 import { fetchPostInsights } from "@/lib/platforms/instagram";
 
 export const dynamic = "force-dynamic";
@@ -29,11 +30,15 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     const instagram = account.platforms?.instagram;
 
-    if (!instagram?.connected || !instagram.userId || !instagram.accessToken) {
+    if (!instagram?.connected) {
       return NextResponse.json({
         data: [],
         error: "Instagram not connected for this account",
       });
+    }
+    const ig = await loadIgCredentials(id);
+    if (!ig.ok) {
+      return NextResponse.json({ data: [], error: ig.error }, { status: unavailableStatus(ig, 200) });
     }
 
     // Parse date filters
@@ -47,11 +52,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
     const result = await fetchPostInsights({
       since,
       until,
-      credentials: {
-        instagramId: instagram.userId,
-        accessToken: instagram.accessToken,
-        apiHost: instagram.apiHost,
-      },
+      credentials: ig.creds,
     });
 
     if (result.error) {

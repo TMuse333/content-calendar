@@ -1,34 +1,31 @@
 /**
  * Instagram calls this when a user removes the app. We mark the connection
- * as disconnected. (Signed request is not verified yet; this only ever
- * disconnects, never grants access.)
+ * disconnected in Strategy and remove the login from publish (the only token
+ * store, System Spec §4). The signed_request must verify against
+ * IG_LOGIN_APP_SECRET; an unsigned or forged request changes nothing.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { MongoClient } from "mongodb";
-
-function userIdFromSignedRequest(signed: string | null): string | null {
-  if (!signed) return null;
-  try {
-    const payload = JSON.parse(Buffer.from(signed.split(".")[1] ?? "", "base64url").toString());
-    return payload.user_id ? String(payload.user_id) : null;
-  } catch {
-    return null;
-  }
-}
+import { verifySignedRequest, userIdFromVerified } from "@/lib/platforms/signed-request";
+import { deleteConnection } from "@/lib/platforms/publish-connections";
 
 export async function POST(request: NextRequest) {
   const form = await request.formData().catch(() => null);
-  const userId = userIdFromSignedRequest((form?.get("signed_request") as string) ?? null);
+  const payload = verifySignedRequest((form?.get("signed_request") as string) ?? null, process.env.IG_LOGIN_APP_SECRET);
+  if (!payload) return NextResponse.json({ error: "invalid signed_request" }, { status: 400 });
+  const userId = userIdFromVerified(payload);
+
   if (userId && process.env.MONGODB_URI) {
     const client = await MongoClient.connect(process.env.MONGODB_URI);
     try {
-      await client
-        .db("strategy")
-        .collection("accounts")
-        .updateMany(
-          { "platforms.instagram.userId": userId, "platforms.instagram.apiHost": "instagram" },
-          { $set: { "platforms.instagram.connected": false, "platforms.instagram.accessToken": null } }
-        );
+      const accounts = client.db("strategy").collection("accounts");
+      const filter = { "platforms.instagram.userId": userId, "platforms.instagram.apiHost": "instagram" };
+      const affected = await accounts.find(filter, { projection: { id: 1 } }).toArray();
+      await accounts.updateMany(filter, { $set: { "platforms.instagram.connected": false, "platforms.instagram.accessToken": null } });
+      for (const a of affected) {
+        const r = await deleteConnection(a.id as string);
+        if (!r.ok) console.error(`[ig-deauthorize] publish delete failed for ${a.id}: ${r.error}`);
+      }
     } finally {
       await client.close();
     }

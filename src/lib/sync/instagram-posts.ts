@@ -5,6 +5,7 @@
  * and the MCP sync_metrics tool, so both run the exact same path.
  */
 import { getAccountById } from "@/lib/mongodb/accounts";
+import { loadIgCredentials, unavailableStatus } from "@/lib/platforms/credentials";
 import { upsertPosts } from "@/lib/mongodb/posts";
 import { fetchPostInsights } from "@/lib/platforms/instagram";
 import type { Post } from "@/lib/types/post";
@@ -30,16 +31,14 @@ export async function syncAccountPosts(
   }
 
   const instagram = account.platforms?.instagram;
-  if (!instagram?.connected || !instagram.userId || !instagram.accessToken) {
+  if (!instagram?.connected) {
     throw new SyncError("Instagram not connected for this account", 400);
   }
+  const ig = await loadIgCredentials(accountId);
+  if (!ig.ok) throw new SyncError(ig.error, unavailableStatus(ig, 400));
 
   const result = await fetchPostInsights({
-    credentials: {
-      instagramId: instagram.userId,
-      accessToken: instagram.accessToken,
-      apiHost: instagram.apiHost,
-    },
+    credentials: ig.creds,
     limit: opts.limit,
   });
   if (result.error) throw new SyncError(result.error, 500);

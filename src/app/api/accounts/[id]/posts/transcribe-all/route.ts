@@ -14,6 +14,7 @@ import { writeFile, unlink, readFile } from "fs/promises";
 import { tmpdir } from "os";
 import { join } from "path";
 import { getAccountById } from "@/lib/mongodb/accounts";
+import { loadIgCredentials, unavailableStatus } from "@/lib/platforms/credentials";
 import { getPostsNeedingTranscription, updatePostTranscript } from "@/lib/mongodb/posts";
 
 const execAsync = promisify(exec);
@@ -44,11 +45,15 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
     }
 
     const instagram = account.platforms?.instagram;
-    if (!instagram?.connected || !instagram.userId || !instagram.accessToken) {
+    if (!instagram?.connected) {
       return NextResponse.json(
         { error: "Instagram not connected" },
         { status: 400 }
       );
+    }
+    const ig = await loadIgCredentials(id);
+    if (!ig.ok) {
+      return NextResponse.json({ error: ig.error }, { status: unavailableStatus(ig, 400) });
     }
 
     // Get posts needing transcription
@@ -77,7 +82,7 @@ export async function POST(request: NextRequest, { params }: RouteParams) {
 
         // Fetch fresh media URL
         const mediaRes = await fetch(
-          `${graphHost(instagram.apiHost)}/${post.instagramId}?fields=media_url&access_token=${instagram.accessToken}`
+          `${graphHost(ig.creds.apiHost)}/${post.instagramId}?fields=media_url&access_token=${ig.creds.accessToken}`
         );
         const mediaData = await mediaRes.json();
 
