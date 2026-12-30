@@ -37,6 +37,7 @@ export default function RecapEditor() {
   const [confirm, setConfirm] = useState<string>("");
   const [client, setClient] = useState("");
   const [to, setTo] = useState("");
+  const [allowed, setAllowed] = useState<string[]>([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -52,6 +53,8 @@ export default function RecapEditor() {
       setStatus(d.status);
       setToken(d.token);
       setSentTo(d.sentTo);
+      setAllowed(d.allowedRecipients ?? []);
+      setTo((cur) => cur || d.sentTo || d.allowedRecipients?.[0] || "");
       setClient(data.client);
       setVideos(data.videos.map((v) => ({ ...v, include: true })));
       setConfirm((data.confirm ?? []).join("\n"));
@@ -221,6 +224,9 @@ export default function RecapEditor() {
                     {busy === "send" ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} Send
                   </button>
                 </div>
+                {allowed.length === 0 && (
+                  <p className="text-xs text-amber-400">Add the client&apos;s email as the Notify email in this account&apos;s settings before sending.</p>
+                )}
                 {sentTo && <p className="text-xs text-emerald-400">Last sent to {sentTo}.</p>}
               </section>
             )}

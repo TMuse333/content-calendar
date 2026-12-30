@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getAccountById, updateAccount } from "@/lib/mongodb/accounts";
 import { toPublicAccount } from "@/lib/security/public-account";
+import { sanitizeAccountPatch } from "@/lib/security/account-patch";
 
 export const dynamic = "force-dynamic";
 
@@ -48,9 +49,13 @@ export async function PATCH(
 ) {
   try {
     const { id } = await params;
-    const body = await request.json();
+    const body = await request.json().catch(() => null);
+    const checked = sanitizeAccountPatch(body, { production: process.env.NODE_ENV === "production" });
+    if (!checked.ok) {
+      return NextResponse.json({ success: false, error: checked.error }, { status: 400 });
+    }
 
-    const account = await updateAccount(id, body);
+    const account = await updateAccount(id, checked.updates);
 
     if (!account) {
       return NextResponse.json(
@@ -63,7 +68,7 @@ export async function PATCH(
   } catch (error) {
     console.error("[api:accounts/[id]/PATCH]", error);
     return NextResponse.json(
-      { success: false, error: error instanceof Error ? error.message : "Failed to update account" },
+      { success: false, error: "Failed to update account" },
       { status: 500 }
     );
   }
