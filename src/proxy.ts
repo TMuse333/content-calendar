@@ -10,7 +10,9 @@
  *   2. Browser login: HTTP Basic auth, any username, password =
  *      STRATEGY_ADMIN_PASSWORD (the same pattern notify and syntellic-agent use).
  *   3. Server-to-server: `Authorization: Bearer <CRON_SECRET>` (the orchestrator's
- *      self-calls) or `Bearer <STRATEGY_SERVICE_KEY>` (other apps, once set).
+ *      self-calls) or `Bearer <STRATEGY_SERVICE_KEY>` (other apps, once set), or
+ *      `x-publish-secret: <PUBLISH_SECRET>` (the header the publish, caption and
+ *      call-analysis routes already check).
  *
  * Fails CLOSED: if STRATEGY_ADMIN_PASSWORD is unset in production, protected
  * routes answer 503 instead of opening up. Local dev (NODE_ENV !== production)
@@ -52,7 +54,13 @@ const PUBLIC_PREFIXES = [
  *  strategyAccount.ts reads the account list and one account; both strip
  *  tokens via toPublicAccount). GET only. Remove once that app sends
  *  STRATEGY_SERVICE_KEY. */
-const PUBLIC_GET_EXACT = [/^\/api\/accounts\/?$/, /^\/api\/accounts\/[^/]+\/?$/];
+const PUBLIC_GET_EXACT = [
+  /^\/api\/accounts\/?$/,
+  /^\/api\/accounts\/[^/]+\/?$/,
+  // The chatbot app's read of a site object. The route checks its own key
+  // (Bearer STRATEGY_READ_KEY) and answers 503 when that key isn't set.
+  /^\/api\/accounts\/[^/]+\/site-object\/?$/,
+];
 
 function isPublic(req: NextRequest): boolean {
   const { pathname } = req.nextUrl;
@@ -78,6 +86,14 @@ function safeEqual(a: string, b: string): boolean {
 
 function hasValidCredentials(req: NextRequest, password: string | undefined): boolean {
   const header = req.headers.get("authorization") ?? "";
+
+  // Routes that already check x-publish-secret (publish, caption, calls/analyze)
+  // keep working for callers that send it, with or without the login.
+  const publishSecret = process.env.PUBLISH_SECRET;
+  const givenPublish = req.headers.get("x-publish-secret");
+  if (givenPublish && publishSecret && publishSecret.length >= 8 && safeEqual(givenPublish, publishSecret)) {
+    return true;
+  }
 
   if (header.startsWith("Bearer ")) {
     const token = header.slice(7).trim();
