@@ -32,10 +32,15 @@ const PUBLIC_PREFIXES = [
   "/connected",
   "/api/review/",
   "/api/share/",
+  // The client's Waterline home (onboarding branch): /c/<token> and its API.
+  // Each request is looked up by a random 128-bit token; unknown or revoked → 404.
+  "/c/",
+  "/api/c/",
   // Routes that check their own secret
   "/api/cron/", // CRON_SECRET bearer
   "/api/mcp/", // secret in path, timing-safe
   "/api/mcp-publish/", // secret in path, timing-safe
+  "/api/handoff/", // onboard's automatic setup: per-app Bearer keys (HANDOFF_APP_KEYS), 503 when unset
   // Meta / Instagram OAuth: Meta redirects the client's browser here, and
   // calls deauthorize/data-deletion server-to-server
   // Instagram: the connect routes stay behind the login (only the operator's
