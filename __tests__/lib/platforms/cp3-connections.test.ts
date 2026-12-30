@@ -193,12 +193,20 @@ describe("switched readers use publish, never Strategy's stored token", () => {
 
 // ---------- connect callbacks ----------
 describe("connect callbacks hand the login to publish", () => {
-  const state = (o: Record<string, unknown>) => Buffer.from(JSON.stringify(o)).toString("base64");
+  // The connect routes sign their state and set a nonce cookie (security PR #6),
+  // so a callback is only accepted with a signed state and the matching cookie.
+  const cb = async (path: string, accountId: string, secret: string) => {
+    const { createOAuthState, OAUTH_NONCE_COOKIE } = await import("@/lib/security/oauth-state");
+    const { state, nonce } = createOAuthState({ accountId }, secret);
+    return new NextRequest(`https://s.test${path}?code=c&state=${encodeURIComponent(state)}`, {
+      headers: { cookie: `${OAUTH_NONCE_COOKIE}=${nonce}` },
+    });
+  };
 
   it("Instagram login: one PUT with loginType instagram + expiry, then success redirect", async () => {
     db.accounts = [{ id: "syntellic", notion: {} }];
     const { GET } = await import("@/app/api/auth/instagram-login/callback/route");
-    const res = await GET(new NextRequest(`https://s.test/api/auth/instagram-login/callback?code=c&state=${state({ accountId: "syntellic" })}`));
+    const res = await GET(await cb("/api/auth/instagram-login/callback", "syntellic", "igl-secret"));
     const puts = hits.filter((h) => h.method === "PUT");
     expect(puts).toHaveLength(1);
     expect(puts[0].url).toBe("http://publish.test/api/connections/syntellic");
@@ -213,14 +221,14 @@ describe("connect callbacks hand the login to publish", () => {
     db.accounts = [{ id: "syntellic" }];
     publishPutStatus = 500;
     const { GET } = await import("@/app/api/auth/instagram-login/callback/route");
-    const res = await GET(new NextRequest(`https://s.test/api/auth/instagram-login/callback?code=c&state=${state({ accountId: "syntellic" })}`));
+    const res = await GET(await cb("/api/auth/instagram-login/callback", "syntellic", "igl-secret"));
     expect(res.headers.get("location")).toMatch(/status=error/);
     expect(decodeURIComponent(res.headers.get("location")!)).toMatch(/saving the login failed/);
   });
   it("Facebook login: one PUT with loginType facebook, page token + user token + expiry", async () => {
     db.accounts = [{ id: "thomas-musial", notion: { postsDataSourceId: "x" }, platforms: { instagram: { userId: "ig-1" } } }];
     const { GET } = await import("@/app/api/auth/instagram/callback/route");
-    const res = await GET(new NextRequest(`https://s.test/api/auth/instagram/callback?code=c&state=${state({ accountId: "thomas-musial" })}`));
+    const res = await GET(await cb("/api/auth/instagram/callback", "thomas-musial", "fb-secret"));
     const puts = hits.filter((h) => h.method === "PUT");
     expect(puts).toHaveLength(1);
     expect(puts[0].body).toMatchObject({ loginType: "facebook", igUserId: "ig-1", username: "thomas__musial", accessToken: "FB-PAGE-NEW", userAccessToken: "FB-USER-NEW" });
@@ -231,7 +239,7 @@ describe("connect callbacks hand the login to publish", () => {
     db.accounts = [{ id: "thomas-musial", platforms: { instagram: { userId: "ig-1" } } }];
     publishPutStatus = 502;
     const { GET } = await import("@/app/api/auth/instagram/callback/route");
-    const res = await GET(new NextRequest(`https://s.test/api/auth/instagram/callback?code=c&state=${state({ accountId: "thomas-musial" })}`));
+    const res = await GET(await cb("/api/auth/instagram/callback", "thomas-musial", "fb-secret"));
     expect(decodeURIComponent(res.headers.get("location")!)).toMatch(/error=.*saving the login failed/);
   });
 });

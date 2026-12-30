@@ -6,6 +6,7 @@
 
 import { Collection, ObjectId } from "mongodb";
 import clientPromise from "./clientPromise";
+import { randomBytes } from "crypto";
 import type {
   StrategyAccount,
   CreateAccountRequest,
@@ -392,9 +393,7 @@ export async function generateReviewToken(
   const collection = await getCollection();
 
   // Generate a secure random token
-  const token = Array.from({ length: 32 }, () =>
-    Math.random().toString(36).charAt(2)
-  ).join("");
+  const token = randomBytes(24).toString("base64url");
 
   const now = new Date();
   const expiresAt = new Date(now.getTime() + expiresInDays * 24 * 60 * 60 * 1000);

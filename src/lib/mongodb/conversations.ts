@@ -6,6 +6,7 @@
 
 import { Collection, ObjectId } from "mongodb";
 import clientPromise from "./clientPromise";
+import { randomBytes } from "crypto";
 
 // Constants
 const DB_NAME = "strategy";
@@ -91,7 +92,7 @@ export async function ensureConversationIndexes(): Promise<void> {
  */
 function generateConversationId(): string {
   const timestamp = Date.now().toString(36);
-  const random = Math.random().toString(36).substring(2, 8);
+  const random = randomBytes(12).toString("base64url");
   return `conv-${timestamp}-${random}`;
 }
 

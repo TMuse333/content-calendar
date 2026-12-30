@@ -6,6 +6,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { createOAuthState, setNonceCookie } from "@/lib/security/oauth-state";
 
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
@@ -18,7 +19,8 @@ export async function GET(request: NextRequest) {
   }
 
   const appId = process.env.INSTAGRAM_APP_ID;
-  if (!appId) {
+  const appSecret = process.env.INSTAGRAM_APP_SECRET;
+  if (!appId || !appSecret) {
     return NextResponse.json({ error: "INSTAGRAM_APP_ID not configured" }, { status: 500 });
   }
 
@@ -37,8 +39,8 @@ export async function GET(request: NextRequest) {
     "business_management",
   ].join(",");
 
-  // Store accountId, optional username, and source in state param to retrieve after callback
-  const state = Buffer.from(JSON.stringify({ accountId, targetUsername, source })).toString("base64");
+  // Signed state (accountId, optional username, source) tied to a nonce cookie in this browser
+  const { state, nonce } = createOAuthState({ accountId, targetUsername, source }, appSecret);
 
   // Facebook OAuth URL with Business Login extras for streamlined IG onboarding
   const authUrl = new URL("https://www.facebook.com/v21.0/dialog/oauth");
@@ -51,5 +53,5 @@ export async function GET(request: NextRequest) {
   // Enable streamlined Instagram Business onboarding flow
   authUrl.searchParams.set("extras", JSON.stringify({ setup: { channel: "IG_API_ONBOARDING" } }));
 
-  return NextResponse.redirect(authUrl.toString());
+  return setNonceCookie(NextResponse.redirect(authUrl.toString()), nonce);
 }
