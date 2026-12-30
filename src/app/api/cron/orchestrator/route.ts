@@ -7,8 +7,8 @@
  *                          reels → Notion Status=Posted + IG link)
  *   (1. publish backstop — removed 2026-12-12; Strategy no longer posts on a
  *       schedule, the publish app does)
- *   2. IG token refresh  → /api/auth/instagram/refresh (all expiring ≤7 days;
- *                          tokens die ~60 days — this kills the silent cliff)
+ *   (2. IG token refresh — removed 2026-12-14; the publish app is the only
+ *       renewer, System Spec §4)
  *   3. metrics sync      → /api/accounts/[id]/posts/sync per connected account
  *                          (keeps Mongo metrics fresh daily)
  *
@@ -95,13 +95,9 @@ export async function GET(req: NextRequest) {
   //  Scheduled posting belongs to the publish app; carousels wait until it
   //  handles them. Manual button + MCP publish_post are unchanged.)
 
-  // 2. Token refresh — all tokens expiring within the route's 7-day window
-  await step("token-refresh", async () => {
-    const res = await fetch(`${origin}/api/auth/instagram/refresh`, { method: "POST", headers: selfHeaders });
-    const body = await asJson(res);
-    if (!res.ok) throw new Error(`HTTP ${res.status}: ${JSON.stringify(body).slice(0, 300)}`);
-    return body;
-  });
+  // (2. Token refresh — REMOVED 2026-12-14: the publish app is the only app
+  //  that renews Instagram tokens (System Spec §4, Checkpoint 3). Never add a
+  //  renewal step back here: two renewers end up holding different tokens.)
 
   // 3. Metrics sync per connected account
   await step("metrics-sync", async () => {
@@ -110,7 +106,7 @@ export async function GET(req: NextRequest) {
     for (const account of accounts) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const ig = (account as any).platforms?.instagram;
-      if (!ig?.connected || !ig.accessToken) continue;
+      if (!ig?.connected) continue; // tokens live in publish; Strategy's copy is legacy
       try {
         const res = await fetch(`${origin}/api/accounts/${account.id}/posts/sync`, { method: "POST", headers: selfHeaders });
         const isJson = (res.headers.get("content-type") ?? "").includes("json");

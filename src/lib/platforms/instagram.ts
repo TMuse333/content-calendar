@@ -71,22 +71,15 @@ export interface InstagramCredentials {
   apiHost?: string | null;
 }
 
-// Helper to get credentials (from params or env vars)
+// Credentials must be passed in (from publish, see lib/platforms/credentials.ts).
+// No env-var fallback: it used to fall back to INSTAGRAM_ID/INSTAGRAM_ACCESS_TOKEN
+// (Thomas's own account), the suspected cause of thomas-musial posts being
+// filed under syntellic.
 export function getInstagramCredentials(creds?: InstagramCredentials) {
-  // Use provided credentials if available
   if (creds?.instagramId && creds?.accessToken) {
     return { valid: true as const, instagramId: creds.instagramId, accessToken: creds.accessToken, apiHost: creds.apiHost ?? null };
   }
-
-  // Fall back to env vars
-  const instagramId = process.env.INSTAGRAM_ID;
-  const accessToken = process.env.INSTAGRAM_ACCESS_TOKEN;
-
-  if (!instagramId || !accessToken) {
-    return { valid: false as const, error: "Missing Instagram credentials" };
-  }
-
-  return { valid: true as const, instagramId, accessToken, apiHost: null as string | null };
+  return { valid: false as const, error: "Missing Instagram credentials" };
 }
 
 // Check connection status

@@ -8,7 +8,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { getAccountById } from "@/lib/mongodb/accounts";
-import { getTree, markPrimaryNiche } from "@/lib/notion/tree";
+import { getAccountTree } from "@/lib/strategy-lists/tree";
 import type { NotionConfig } from "@/lib/notion/types";
 
 export const dynamic = "force-dynamic";
@@ -26,16 +26,19 @@ export async function GET(_request: NextRequest, { params }: RouteParams) {
       return NextResponse.json({ error: `Account "${id}" not found` }, { status: 404 });
     }
 
-    const notion = account.notion as NotionConfig | undefined;
-    if (!notion?.treeDataSourceId && !notion?.postsDataSourceId) {
+    // Mongo tree when the account has one (app-owned lists), else Notion as before.
+    const { source, nodes } = await getAccountTree({
+      id,
+      notion: account.notion as NotionConfig | undefined,
+      primaryNiche: account.primaryNiche,
+    });
+    if (source === "none") {
       return NextResponse.json(
-        { error: `Account "${id}" has no Notion config (need treeDataSourceId or postsDataSourceId)` },
+        { error: `Account "${id}" has no tree (no Mongo tree items and no Notion config)` },
         { status: 400 }
       );
     }
-
-    const nodes = markPrimaryNiche(await getTree(notion), account.primaryNiche);
-    return NextResponse.json({ data: nodes, count: nodes.length });
+    return NextResponse.json({ data: nodes, count: nodes.length, source });
   } catch (error) {
     console.error("[api:tree]", error);
     return NextResponse.json({ error: "Failed to read tree" }, { status: 500 });

@@ -5,6 +5,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { getAccountById } from "@/lib/mongodb/accounts";
+import { loadIgCredentials, unavailableStatus } from "@/lib/platforms/credentials";
 import { checkInstagramConnection } from "@/lib/platforms/instagram";
 
 export const dynamic = "force-dynamic";
@@ -27,19 +28,19 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
 
     const instagram = account.platforms?.instagram;
 
-    if (!instagram?.connected || !instagram.userId || !instagram.accessToken) {
+    if (!instagram?.connected) {
       return NextResponse.json({
         connected: false,
         error: "Instagram not connected for this account",
       });
     }
+    const ig = await loadIgCredentials(id);
+    if (!ig.ok) {
+      return NextResponse.json({ connected: false, error: ig.error }, { status: unavailableStatus(ig, 200) });
+    }
 
-    // Check connection using account credentials
-    const status = await checkInstagramConnection({
-      instagramId: instagram.userId,
-      accessToken: instagram.accessToken,
-        apiHost: instagram.apiHost,
-    });
+    // Check connection using the credentials publish holds
+    const status = await checkInstagramConnection(ig.creds);
 
     return NextResponse.json(status);
   } catch (error) {
