@@ -20,7 +20,8 @@ export const maxDuration = 300;
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const secret = process.env.PUBLISH_SECRET;
-  if (secret && req.headers.get("x-publish-secret") !== secret) {
+  // Fail closed: an unset PUBLISH_SECRET must not open this route.
+  if (!secret || req.headers.get("x-publish-secret") !== secret) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 

@@ -49,6 +49,9 @@ export async function GET(req: NextRequest) {
   // Nov 16. VERCEL_AUTOMATION_BYPASS_SECRET is auto-injected by Vercel.
   const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET;
   const selfHeaders: Record<string, string> = bypass ? { "x-vercel-protection-bypass": bypass } : {};
+  // src/proxy.ts requires a login on non-public routes; the orchestrator's
+  // self-calls authenticate with the same CRON_SECRET bearer.
+  if (cronSecret) selfHeaders.authorization = `Bearer ${cronSecret}`;
 
   /** Parse a self-fetch as JSON; an HTML answer (auth wall) is a hard error, never "ok". */
   const asJson = async (res: Response) => {
