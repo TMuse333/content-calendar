@@ -81,6 +81,15 @@ const listItems = [
     links: { ...emptyLinks, questionIds: ["q1"] } },
 ];
 vi.mock("@/lib/notion/calls", () => ({ getCalls: vi.fn(async () => calls) }));
+const batches = [
+  { id: "bt2", accountId: "greg-caseley", number: 2, title: "Batch 2", status: "draft", createdAt: "", updatedAt: "",
+    videos: [{ id: "v3", part: 3, order: 0, questionId: "q1", featureId: "f1", archetype: "tutorial", hookType: "question",
+      ctaType: "save", hook: "Keep watching?", cta: "Save this", why: "L3 Process" }] },
+  { id: "bt1", accountId: "greg-caseley", number: 1, title: "Batch 1", status: "sent", createdAt: "", updatedAt: "", sentAt: "2027-01-01",
+    handoff: { contract: "strategy.batch.v1", mode: "stub", delivered: false, sentAt: "2027-01-01", payload: { big: true } },
+    videos: [] },
+];
+vi.mock("@/lib/batches/store", () => ({ listBatches: vi.fn(async () => batches) }));
 
 import { registerReadTools } from "@/lib/mcp/tools";
 
@@ -105,8 +114,8 @@ beforeEach(() => {
 });
 
 describe("MCP read tools", () => {
-  it("registers exactly the six read-only tools", () => {
-    expect([...handlers.keys()].sort()).toEqual(["get_calls", "get_post_metrics", "get_strategy_lists", "get_tree", "get_upcoming", "list_accounts"]);
+  it("registers exactly the seven read-only tools", () => {
+    expect([...handlers.keys()].sort()).toEqual(["get_batches", "get_calls", "get_post_metrics", "get_strategy_lists", "get_tree", "get_upcoming", "list_accounts"]);
   });
 
   it("list_accounts: slug, niche, IG username — no tokens", async () => {
@@ -158,6 +167,16 @@ describe("MCP read tools", () => {
     expect(Object.keys(only.data)).toEqual(["feature"]);
   });
 
+  it("get_batches: videos with format, studio handoff status only (no payload), status filter", async () => {
+    const { data, text } = await call("get_batches", { accountId: "greg-caseley" });
+    expect(data).toHaveLength(2);
+    expect(data[0].videos[0]).toMatchObject({ part: 3, format: { archetype: "tutorial", hookType: "question", ctaType: "save" } });
+    expect(data[1].studio).toEqual({ contract: "strategy.batch.v1", mode: "stub", delivered: false });
+    expect(text).not.toContain("payload");
+    const sent = await call("get_batches", { accountId: "greg-caseley", status: "sent" });
+    expect(sent.data.map((b: { id: string }) => b.id)).toEqual(["bt1"]);
+  });
+
   it("get_calls: counts only — no recording URL or transcript", async () => {
     const { data } = await call("get_calls", { accountId: "greg-caseley" });
     expect(data[0]).toEqual({ id: "c1", name: "Nov 5 story call", type: "Story", date: "2026-11-05",
@@ -170,7 +189,7 @@ describe("MCP read tools", () => {
     expect(data[0]).toMatchObject({ status: "Ready for review", postDate: "2026-11-20", slides: 6, hasCaption: true });
   });
 
-  it.each(["get_post_metrics", "get_tree", "get_strategy_lists", "get_calls", "get_upcoming"])("%s: unknown account is a clear error", async (name) => {
+  it.each(["get_post_metrics", "get_tree", "get_strategy_lists", "get_batches", "get_calls", "get_upcoming"])("%s: unknown account is a clear error", async (name) => {
     const { res, text } = await call(name, { accountId: "nobody", limit: 5 });
     expect(res.isError).toBe(true);
     expect(text).toMatch(/"nobody" not found/);

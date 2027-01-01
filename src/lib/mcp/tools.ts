@@ -20,6 +20,7 @@ import type { NotionConfig } from "@/lib/notion/types";
 import { getAccountTree } from "@/lib/strategy-lists/tree";
 import { listItems } from "@/lib/strategy-lists/store";
 import { isListKind, LIST_KINDS } from "@/lib/strategy-lists/types";
+import { listBatches } from "@/lib/batches/store";
 import {
   classifyPostKind,
   findSilentNodes,
@@ -225,6 +226,53 @@ export function registerReadTools(server: McpServer) {
         );
       } catch (err) {
         return fail(err instanceof Error ? err.message : "Failed to read strategy lists");
+      }
+    }
+  );
+
+  server.registerTool(
+    "get_batches",
+    {
+      title: "Get video batches",
+      description:
+        "The account's video batches (Strategy-led): status draft | approved | sent, and each video's part number, question/situation/feature/action ids (see get_strategy_lists), format (archetype · hookType · ctaType, Analyze's vocabulary), hook (exact words), CTA, why-this-draft and any results. Sent batches include the Studio handoff status (stub until Studio can receive). Read only: approving and sending happen on the batch page.",
+      inputSchema: z.object({
+        accountId: accountIdArg,
+        status: z.enum(["draft", "approved", "sent"]).optional(),
+      }),
+    },
+    async ({ accountId, status }) => {
+      try {
+        const account = await getAccountById(accountId);
+        if (!account) throw new Error(`Account "${accountId}" not found — use list_accounts for valid ids`);
+        const batches = (await listBatches(accountId)).filter((b) => !status || b.status === status);
+        return json(
+          batches.map((b) => ({
+            id: b.id,
+            number: b.number,
+            title: b.title,
+            status: b.status,
+            historical: b.historical,
+            approvedAt: b.approvedAt,
+            sentAt: b.sentAt,
+            studio: b.handoff ? { contract: b.handoff.contract, mode: b.handoff.mode, delivered: b.handoff.delivered } : undefined,
+            videos: b.videos.map((v) => ({
+              part: v.part,
+              questionId: v.questionId,
+              situationId: v.situationId,
+              featureId: v.featureId,
+              actionId: v.actionId,
+              format: { archetype: v.archetype, hookType: v.hookType, ctaType: v.ctaType },
+              hook: v.hook,
+              cta: v.cta,
+              why: v.why,
+              edited: v.edited,
+              results: v.results,
+            })),
+          }))
+        );
+      } catch (err) {
+        return fail(err instanceof Error ? err.message : "Failed to read batches");
       }
     }
   );
