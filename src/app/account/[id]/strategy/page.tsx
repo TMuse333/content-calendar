@@ -11,8 +11,9 @@
  * Data: GET/POST /api/accounts/[id]/strategy-lists, PATCH/DELETE …/[itemId].
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Loader2, Plus, Pencil, Trash2, X, Network, HelpCircle, Sparkles, Footprints } from "lucide-react";
+import { Loader2, Plus, Pencil, Trash2, X, Network, HelpCircle, Sparkles, Footprints, Clapperboard } from "lucide-react";
 import { LEVEL_COLORS, type EntropyLevel } from "@/lib/entropy/constants";
 import type { ItemStatus, ListKind, ListLinks, StrategyItem } from "@/lib/strategy-lists/types";
 
@@ -116,13 +117,21 @@ export default function StrategyListsPage() {
   return (
     <div className="min-h-full bg-slate-950 text-white">
       <div className="max-w-[1600px] mx-auto px-4 pt-5 pb-24 md:px-6">
-        <header className="mb-4">
-          <p className="text-[11px] tracking-widest text-cyan-400 uppercase">Strategy</p>
-          <h1 className="text-xl md:text-2xl font-bold">Four lists, linked</h1>
-          <p className="text-sm text-slate-400 mt-1">
-            {total} items{drafts ? ` · ${drafts} draft` : ""}. Each video takes one item from each list.
-          </p>
-          {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
+        <header className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-[11px] tracking-widest text-cyan-400 uppercase">Strategy</p>
+            <h1 className="text-xl md:text-2xl font-bold">Four lists, linked</h1>
+            <p className="text-sm text-slate-400 mt-1">
+              {total} items{drafts ? ` · ${drafts} draft` : ""}. Each video takes one item from each list.
+            </p>
+            {error && <p className="mt-2 text-sm text-red-400">{error}</p>}
+          </div>
+          <Link
+            href={`/account/${id}/strategy/batches`}
+            className="flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-sm text-slate-200 flex-shrink-0"
+          >
+            <Clapperboard className="w-4 h-4 text-cyan-400" /> Video batches
+          </Link>
         </header>
 
         {/* Phone/tablet: tab bar */}
